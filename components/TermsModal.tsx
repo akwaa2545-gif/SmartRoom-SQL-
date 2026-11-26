@@ -1,11 +1,12 @@
 import React from 'react';
+import LanguageSelect from './LanguageSelect';
 import { Room } from '../types';
-import { TRANSLATIONS } from '../translations';
+import { TRANSLATIONS, type Language, uiText } from '../translations';
 import { ShieldAlert, CheckCircle, XCircle, ArrowRight, UserCheck, ShieldCheck, Flame, Ban, RefreshCw, Eye } from 'lucide-react';
 
 interface TermsModalProps {
-  language: 'th' | 'en';
-  setLanguage: (lang: 'th' | 'en') => void;
+  language: Language;
+  setLanguage: (lang: Language) => void;
   rooms: Room[];
   onAccept: () => void;
   onDecline: () => void;
@@ -30,23 +31,12 @@ export const TermsModal: React.FC<TermsModalProps> = ({
             <ShieldAlert className="w-6 h-6 text-brand-300 animate-pulse flex-shrink-0" />
             <div className="min-w-0">
               <h2 className="font-bold text-base sm:text-lg leading-snug truncate">{t.termsTitle}</h2>
-              <p className="text-[10px] sm:text-xs text-slate-100/80 font-medium">TOKIN SMART ROOM SERVICE RULES</p>
+              <p className="text-[10px] sm:text-xs text-slate-100/80 font-medium">{uiText(language, 'TOKIN SMART ROOM SERVICE RULES', 'TOKIN SMART ROOM SERVICE RULES', 'TOKIN Smart Room 利用規則', 'TOKIN Smart Room 使用守則', 'TOKIN Smart Room 使用守则')}</p>
             </div>
           </div>
 
-          <div className="flex bg-brand-900/40 p-1 rounded-lg border border-brand-500/30 flex-shrink-0">
-            <button
-              onClick={() => setLanguage('en')}
-              className={`px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs font-bold rounded-md transition-all ${language === 'en' ? 'bg-white text-brand-700 shadow-sm' : 'text-brand-100 hover:text-white'}`}
-            >
-              EN
-            </button>
-            <button
-              onClick={() => setLanguage('th')}
-              className={`px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs font-bold rounded-md transition-all ${language === 'th' ? 'bg-white text-brand-700 shadow-sm' : 'text-brand-100 hover:text-white'}`}
-            >
-              TH
-            </button>
+          <div className="shrink-0">
+            <LanguageSelect language={language} onChange={setLanguage} />
           </div>
         </div>
 
@@ -56,9 +46,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
           <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start space-x-3">
             <Flame className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5 animate-bounce" />
             <div className="text-xs leading-relaxed text-amber-900 font-semibold">
-              {language === 'th'
-                ? 'โปรดอ่านและทำความเข้าใจแนวปฏิบัติในการใช้บริการห้องประชุม/ห้องค้นคว้าของสํานักงาน TOKIN เพื่อความเป็นระเบียบเรียบร้อยและความปลอดภัยสูงสุด'
-                : 'Please read and understand the room service guidelines and rules of the TOKIN office to ensure order, safety, and operational efficiency.'}
+              {uiText(language, 'Please read and understand the room service guidelines and rules of the TOKIN office to ensure order, safety, and operational efficiency.', 'โปรดอ่านและทำความเข้าใจแนวปฏิบัติในการใช้บริการห้องประชุม/ห้องค้นคว้าของสํานักงาน TOKIN เพื่อความเป็นระเบียบเรียบร้อยและความปลอดภัยสูงสุด', '職場の秩序と安全を保ち、円滑に運用するため、TOKIN オフィスの会議室利用ガイドラインとルールをお読みください。', '為維護秩序、安全及作業效率，請閱讀並瞭解 TOKIN 辦公室的場地使用守則。', '为维护秩序、安全及运营效率，请阅读并了解 TOKIN 办公室的场地使用守则。')}
             </div>
           </div>
 
@@ -87,7 +75,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
               <div>
                 <h3 className="font-bold text-sm text-slate-900 flex items-center">
                   {t.ruleLateTitle}
-                  <span className="ml-2 bg-rose-100 text-rose-700 text-[10px] px-2 py-0.5 rounded-full font-bold animate-pulse">15 Mins Limit</span>
+                  <span className="ml-2 bg-rose-100 text-rose-700 text-[10px] px-2 py-0.5 rounded-full font-bold animate-pulse">{uiText(language, '15 Mins Limit', '15 Mins Limit', '15分の制限', '15 分鐘限制', '15 分钟限制')}</span>
                 </h3>
                 <p className="text-xs text-slate-600 mt-1 font-semibold leading-relaxed">{t.ruleLateDesc}</p>
               </div>
@@ -105,7 +93,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
                   {rooms.map(room => (
                     <div key={room.id} className="text-[11px] bg-slate-50 border border-slate-200/60 rounded-lg p-2 flex items-center justify-between font-bold text-slate-700 shadow-sm">
                       <span className="truncate max-w-[80px]">{room.name}</span>
-                      <span className="text-brand-600 ml-1.5">{room.capacity} {language === 'th' ? 'คน' : 'ppl'}</span>
+                      <span className="text-brand-600 ml-1.5">{room.capacity} {uiText(language, 'ppl', 'คน', '名', '人', '人')}</span>
                     </div>
                   ))}
                 </div>
@@ -168,7 +156,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
 };
 
 interface AccessDeniedOverlayProps {
-  language: 'th' | 'en';
+  language: Language;
   onReview: () => void;
 }
 

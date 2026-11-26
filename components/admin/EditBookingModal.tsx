@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { Booking, Room, BookingStatus } from '../../types';
 import { DEPARTMENTS, BOOKING_START_HOUR, BOOKING_END_HOUR } from '../../constants';
-import { getDepartmentSelectOptions } from '../../translations';
+import { getDepartmentSelectOptions, Language, localeOf, uiText } from '../../translations';
 
 // Helper to get local date input value in YYYY-MM-DD format
 const getDateInputValue = (date: Date): string => {
@@ -12,10 +12,11 @@ const getDateInputValue = (date: Date): string => {
   return `${year}-${month}-${day}`;
 };
 
-const formatDateInputDisplay = (dateStr: string): string => {
+const formatDateInputDisplay = (dateStr: string, language: Language): string => {
   const parts = dateStr.split('-');
   if (parts.length === 3) {
-    return `${parts[1]}/${parts[2]}/${parts[0]}`;
+    const [year, month, day] = parts;
+    return uiText(language, `${month}/${day}/${year}`, `${month}/${day}/${year}`, `${year}年${Number(month)}月${Number(day)}日`, `${year}/${month}/${day}`, `${year}/${month}/${day}`);
   }
   return dateStr;
 };
@@ -23,7 +24,7 @@ const formatDateInputDisplay = (dateStr: string): string => {
 interface EditBookingModalProps {
   isOpen: boolean;
   onClose: () => void;
-  language: 'th' | 'en';
+  language: Language;
   rooms: Room[];
   booking: Booking | null;
   onSave: (bookingId: string, updatedFields: Partial<Booking>) => Promise<boolean>;
@@ -78,12 +79,12 @@ export const EditBookingModal: React.FC<EditBookingModalProps> = ({
     const startH = Number(startHour);
     const endH = Number(endHour);
     if (!date || endH <= startH) {
-      showNotification(language === 'th' ? 'กรุณาตรวจสอบวันที่และเวลา' : 'Please check the booking date and time.', 'error');
+      showNotification(uiText(language, 'Please check the booking date and time.', 'กรุณาตรวจสอบวันที่และเวลา', "予約の日時を確認してください。", "請檢查預約日期與時間。", "请检查预订日期和时间。"), 'error');
       return;
     }
 
     if (email && !/^[^@\s]+@yageo\.com$/i.test(email.trim())) {
-      showNotification(language === 'th' ? 'กรุณาใช้อีเมล @yageo.com เท่านั้น' : 'Please use @yageo.com email only.', 'error');
+      showNotification(uiText(language, 'Please use @yageo.com email only.', 'กรุณาใช้อีเมล @yageo.com เท่านั้น', "@yageo.com のメールアドレスを使用してください。", "請使用 @yageo.com 電子郵件。", "请使用 @yageo.com 邮箱。"), 'error');
       return;
     }
 
@@ -105,7 +106,7 @@ export const EditBookingModal: React.FC<EditBookingModalProps> = ({
 
     if (success) {
       onClose();
-      showNotification(language === 'th' ? 'อัปเดตรายการจองเรียบร้อยแล้ว' : 'Booking updated successfully.', 'success');
+      showNotification(uiText(language, 'Booking updated successfully.', 'อัปเดตรายการจองเรียบร้อยแล้ว', "予約を更新しました。", "已更新預約。", "已更新预订。"), 'success');
     }
   };
 
@@ -114,8 +115,8 @@ export const EditBookingModal: React.FC<EditBookingModalProps> = ({
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[90vh] animate-in fade-in zoom-in duration-200 overflow-hidden flex flex-col">
         <form onSubmit={handleSubmit} className="flex max-h-[calc(100dvh-1rem)] flex-col flex-1 min-h-0">
           <div className="flex flex-shrink-0 justify-between items-center p-4 sm:p-6 border-b border-slate-100">
-            <h3 className="text-base sm:text-lg font-bold text-slate-900">{language === 'th' ? 'แก้ไขรายการจอง' : 'Edit Booking'}</h3>
-            <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 transition-colors p-1">
+            <h3 className="text-base sm:text-lg font-bold text-slate-900">{uiText(language, 'Edit Booking', 'แก้ไขรายการจอง', "予約を編集", "編輯預約", "编辑预订")}</h3>
+            <button type="button" onClick={onClose} aria-label={t.close} className="text-slate-400 hover:text-slate-600 transition-colors p-1">
               <X className="w-5 h-5" />
             </button>
           </div>
@@ -147,7 +148,7 @@ export const EditBookingModal: React.FC<EditBookingModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1">{language === 'th' ? 'อีเมลผู้จอง' : 'Booker Email'}</label>
+              <label className="block text-sm font-semibold text-slate-700 mb-1">{uiText(language, 'Booker Email', 'อีเมลผู้จอง', "予約者のメールアドレス", "預約人電子郵件", "预订人邮箱")}</label>
               <input
                 required
                 type="email"
@@ -212,17 +213,17 @@ export const EditBookingModal: React.FC<EditBookingModalProps> = ({
                 <input
                   required
                   type="date"
-                  lang="en-US"
+                  lang={language === 'en' || language === 'th' ? 'en-US' : localeOf(language)}
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 font-medium"
                 />
                 {date && (
-                  <p className="mt-1 text-[11px] font-bold text-slate-500">{formatDateInputDisplay(date)}</p>
+                  <p className="mt-1 text-[11px] font-bold text-slate-500">{formatDateInputDisplay(date, language)}</p>
                 )}
               </div>
               <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1">{language === 'th' ? 'เวลาเริ่ม' : 'Start Time'}</label>
+                <label className="block text-sm font-semibold text-slate-700 mb-1">{uiText(language, 'Start Time', 'เวลาเริ่ม', "開始時刻", "開始時間", "开始时间")}</label>
                 <select
                   value={startHour}
                   onChange={(e) => {
@@ -238,7 +239,7 @@ export const EditBookingModal: React.FC<EditBookingModalProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1">{language === 'th' ? 'เวลาสิ้นสุด' : 'End Time'}</label>
+                <label className="block text-sm font-semibold text-slate-700 mb-1">{uiText(language, 'End Time', 'เวลาสิ้นสุด', "終了時刻", "結束時間", "结束时间")}</label>
                 <select
                   value={endHour}
                   onChange={(e) => setEndHour(Number(e.target.value))}

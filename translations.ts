@@ -2,26 +2,55 @@ import { Room } from './types';
 import { BOOKING_START_HOUR, BOOKING_END_HOUR } from './constants';
 import en from './locales/en.json';
 import th from './locales/th.json';
+import ja from './locales/ja-JP.json';
+import zhTW from './locales/zh-TW.json';
+import zhCN from './locales/zh-CN.json';
 
-export const TRANSLATIONS = {
+export const LANGUAGE_OPTIONS = [
+  { value: 'en', label: 'English' },
+  { value: 'th', label: 'ไทย' },
+  { value: 'ja-JP', label: '日本語' },
+  { value: 'zh-TW', label: '繁體中文' },
+  { value: 'zh-CN', label: '简体中文' },
+] as const;
+
+export type Language = (typeof LANGUAGE_OPTIONS)[number]['value'];
+
+export const isLanguage = (value: string | null): value is Language =>
+  LANGUAGE_OPTIONS.some(option => option.value === value);
+
+export const TRANSLATIONS: Record<Language, typeof en> = {
   en,
-  th
+  th,
+  'ja-JP': ja,
+  'zh-TW': zhTW,
+  'zh-CN': zhCN,
 };
 
-export const formatTimeValue = (hour: number, language: "th" | "en"): string => {
-  if (language === "en") {
+export const uiText = (language: Language, english: string, thai: string, japanese: string, traditionalChinese: string, simplifiedChinese: string) => ({
+  en: english,
+  th: thai,
+  'ja-JP': japanese,
+  'zh-TW': traditionalChinese,
+  'zh-CN': simplifiedChinese,
+})[language];
+
+export const localeOf = (language: Language) => language === 'th' ? 'th-TH' : language === 'en' ? 'en-US' : language;
+
+export const formatTimeValue = (hour: number, language: Language): string => {
+  if (language !== "th") {
     return `${hour.toString().padStart(2, "0")}:00`;
   } else {
     return `${hour.toString().padStart(2, "0")}:00 น.`;
   }
 };
 
-export const formatTimeString = (timeStr: string, language: "th" | "en"): string => {
+export const formatTimeString = (timeStr: string, language: Language): string => {
   if (!timeStr) return "";
   const parts = timeStr.split(":");
   const hours = parseInt(parts[0], 10);
   const minutes = parts[1] || "00";
-  if (language === "en") {
+  if (language !== "th") {
     return `${hours.toString().padStart(2, "0")}:${minutes}`;
   } else {
     return `${hours.toString().padStart(2, "0")}:${minutes} น.`;
@@ -31,7 +60,7 @@ export const formatTimeString = (timeStr: string, language: "th" | "en"): string
 export const formatTimeRange = (
   start: Date | string,
   end: Date | string,
-  language: "th" | "en"
+  language: Language
 ): string => {
   const getHHMM = (d: Date | string) => {
     if (d instanceof Date) {
@@ -45,7 +74,7 @@ export const formatTimeRange = (
   const startStr = getHHMM(start);
   const endStr = getHHMM(end);
 
-  if (language === "en") {
+  if (language !== "th") {
     const formatSingle = (hhmmStr: string) => {
       const parts = hhmmStr.split(":");
       const hours = parseInt(parts[0], 10);
@@ -58,8 +87,13 @@ export const formatTimeRange = (
   }
 };
 
-export const formatDate = (date: Date, _language: "th" | "en", _options: Intl.DateTimeFormatOptions = {}): string => {
+export const formatDate = (date: Date, language: Language, options: Intl.DateTimeFormatOptions = {}): string => {
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) return "";
+  if (language !== 'en' && language !== 'th') {
+    return new Intl.DateTimeFormat(language, Object.keys(options).length ? options : {
+      year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(date);
+  }
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   const year = date.getFullYear();
@@ -185,15 +219,48 @@ export const getDepartmentSelectOptions = (departments: string[]) => {
   return Array.from(options, ([label, value]) => ({ label, value }));
 };
 
-export const translateText = (text: string, language: 'th' | 'en'): string => {
-  if (language === 'en' || !text) return text;
-  return TRANSLATE_MAP[text] || TRANSLATE_MAP[text.trim()] || text;
+const localizedRoomText: Record<string, [string, string, string]> = {
+  'TV Screen': ['テレビ画面', '電視螢幕', '电视屏幕'],
+  Whiteboard: ['ホワイトボード', '白板', '白板'],
+  'Conference Phone': ['会議用電話', '會議電話', '会议电话'],
+  Projector: ['プロジェクター', '投影機', '投影仪'],
+  'Coffee Table': ['ローテーブル', '茶几', '茶几'],
+  'Lounge Seating': ['ラウンジ席', '休憩座位', '休息区座位'],
+  'Private Corner': ['プライベートスペース', '獨立角落', '独立角落'],
+  'Dual Projector': ['デュアルプロジェクター', '雙投影機', '双投影仪'],
+  'Sound System': ['音響設備', '音響設備', '音响设备'],
+  Desks: ['机', '桌子', '桌子'],
+  Podium: ['演台', '講台', '讲台'],
+  'Weekly Sync': ['週次ミーティング', '每週例會', '每周例会'],
+  'New Hire Orientation': ['新入社員オリエンテーション', '新進員工入職說明', '新员工入职培训'],
+  Renovation: ['改装工事', '整修', '装修'],
+  'Electrical Maintenance': ['電気設備の保守', '電力維護', '电力维护'],
+  'AC Maintenance': ['空調設備の保守', '空調維護', '空调维护'],
+  Cleaning: ['清掃', '清潔', '清洁'],
+  'Private Event': ['非公開イベント', '私人活動', '私人活动'],
+  'Equipment Repair': ['設備修理', '設備維修', '设备维修'],
+  'System Maintenance': ['システムメンテナンス', '系統維護', '系统维护'],
+  'ปรับปรุงห้อง/ปิดใช้งานชั่วคราว': ['改装中・一時利用停止', '整修／暫停使用', '装修／暂停使用'],
 };
 
-export const translateAmenities = (amenities: string[] | undefined | null, language: 'th' | 'en'): string[] => {
+const localizedRoomTextByName = new Map(Object.entries(localizedRoomText));
+for (const [source, thai] of Object.entries(TRANSLATE_MAP)) {
+  const localized = localizedRoomTextByName.get(source);
+  if (localized) localizedRoomTextByName.set(thai, localized);
+}
+
+export const translateText = (text: string, language: Language): string => {
+  if (language === 'en' || !text) return text;
+  const key = text.trim();
+  if (language === 'th') return Object.hasOwn(TRANSLATE_MAP, key) ? TRANSLATE_MAP[key] : text;
+  const values = localizedRoomTextByName.get(key);
+  return values ? uiText(language, text, text, ...values) : text;
+};
+
+export const translateAmenities = (amenities: string[] | undefined | null, language: Language): string[] => {
   const arr = amenities || [];
   if (language === 'en') return arr;
-  return arr.map(amenity => translateText(amenity, 'th'));
+  return arr.map(amenity => translateText(amenity, language));
 };
 
 const getLocalDateOnlyString = (date: Date) => {

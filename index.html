@@ -574,6 +574,105 @@
         container-type: inline-size;
         contain: layout paint;
       }
+      @media (min-width: 768px) {
+        #smartroom-sidebar .sidebar-section {
+          width: calc(16rem - 1px);
+        }
+        #smartroom-sidebar[data-collapsed="true"] .sidebar-section {
+          padding-inline: 0.75rem;
+          width: calc(4.5rem - 1px);
+        }
+        #smartroom-sidebar[data-collapsed="true"] .sidebar-expanded-content {
+          display: none;
+        }
+        #smartroom-sidebar[data-collapsed="true"] .sidebar-compact-content {
+          display: flex;
+        }
+        #smartroom-sidebar[data-collapsed="true"] .sidebar-link {
+          justify-content: center;
+          padding-inline: 0;
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .language-popover {
+          --popover-entry-x: 0px;
+          --popover-entry-y: -4px;
+          animation: languagePopoverIn 150ms ease-out both;
+        }
+        .language-popover[data-placement="right"] {
+          --popover-entry-x: -4px;
+          --popover-entry-y: 0px;
+        }
+      }
+      @keyframes languagePopoverIn {
+        from { opacity: 0; transform: translate(var(--popover-entry-x), var(--popover-entry-y)); }
+        to { opacity: 1; transform: translate(0, 0); }
+      }
+      .timeline-booking-dock {
+        display: grid;
+        grid-template-rows: 0fr;
+        visibility: hidden;
+      }
+      .timeline-booking-dock[data-open="true"] {
+        grid-template-rows: 1fr;
+        margin-top: 1rem;
+        visibility: visible;
+      }
+      .timeline-booking-clip {
+        min-height: 0;
+        overflow: hidden;
+      }
+      .timeline-booking-panel {
+        opacity: 0;
+        transform: translateX(1.5rem);
+      }
+      .timeline-booking-panel :is(input, select):focus {
+        border-color: #64748b;
+        --tw-ring-color: #64748b;
+      }
+      .timeline-booking-dock[data-open="true"] .timeline-booking-panel {
+        opacity: 1;
+        transform: translateX(0);
+      }
+      @media (min-width: 1024px) {
+        .timeline-booking-dock {
+          position: sticky;
+          top: 1rem;
+          z-index: 20;
+          display: block;
+          flex: none;
+          width: 0;
+        }
+        .timeline-booking-dock[data-open="true"] {
+          width: 23rem;
+          margin-top: 0;
+          margin-left: 1rem;
+        }
+        .timeline-booking-panel {
+          width: 23rem;
+          max-height: calc(100dvh - 2rem);
+        }
+        .timeline-booking-body {
+          overflow-y: auto;
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .timeline-booking-dock {
+          transition: grid-template-rows 280ms ease, margin-top 280ms ease,
+            visibility 280ms step-end;
+        }
+        .timeline-booking-dock[data-open="true"] {
+          transition-timing-function: ease, ease, step-start;
+        }
+        .timeline-booking-panel {
+          transition: opacity 280ms ease, transform 280ms ease;
+        }
+        @media (min-width: 1024px) {
+          .timeline-booking-dock {
+            transition-property: width, margin-left, visibility;
+          }
+        }
+      }
       .timeline-grid-table {
         table-layout: fixed;
       }

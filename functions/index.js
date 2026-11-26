@@ -3080,6 +3080,13 @@ const CONCURRENCY_TIME_FIELDS = new Set([
   "verificationEmailScheduledAt", "verificationWindowOpenedAt", "verificationWindowClosedAt",
   "verificationEmailSentAt", "verificationEmailFailedAt",
 ]);
+const MAX_CONCURRENCY_BATCH_BOOKINGS = 24;
+const CONCURRENCY_BOOKING_DAY = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Bangkok",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 
 function concurrencyTimestamp(value, field) {
   if (value instanceof admin.firestore.Timestamp) return value;
@@ -3104,14 +3111,99 @@ function concurrencyBlocksRoom(status) {
   return status !== "REJECTED" && status !== "NO_SHOW";
 }
 
-exports.saveBookingWithConcurrency = onCall(APP_HTTPS_OPTIONS, async (request) => {
-  if (!request.auth?.uid) throw new HttpsError("unauthenticated", "Sign in is required before booking a room.");
-  const operation = request.data?.operation;
-  const bookingId = typeof request.data?.bookingId === "string" ? request.data.bookingId.trim() : "";
-  const changes = concurrencyBookingData(request.data?.booking);
+function concurrencyBookingId(value) {
+  const bookingId = typeof value === "string" ? value.trim() : "";
   if (!bookingId || bookingId.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(bookingId)) {
     throw new HttpsError("invalid-argument", "Booking ID is invalid.");
   }
+  return bookingId;
+}
+
+function concurrencyBookingInterval(candidate) {
+  if (typeof candidate.roomId !== "string" || !candidate.roomId || !candidate.startTime || !candidate.endTime) {
+    throw new HttpsError("invalid-argument", "Room and booking times are required.");
+  }
+  const start = concurrencyTimestamp(candidate.startTime, "startTime").toMillis();
+  const end = concurrencyTimestamp(candidate.endTime, "endTime").toMillis();
+  if (end <= start) {
+    throw new HttpsError("invalid-argument", "Booking end time must be after its start time.");
+  }
+  return { start, end };
+}
+
+function assertConcurrencyAvailability(roomBookings, candidate, interval) {
+  const conflict = concurrencyBlocksRoom(candidate.status) && roomBookings.docs.some((snapshot) => {
+    if (snapshot.id === candidate.id) return false;
+    const existing = snapshot.data();
+    return concurrencyBlocksRoom(existing.status) && existing.startTime && existing.endTime &&
+      existing.startTime.toMillis() < interval.end && existing.endTime.toMillis() > interval.start;
+  });
+  if (conflict) throw new HttpsError("already-exists", "This room is already booked for the selected time.");
+}
+
+async function readConcurrencyRoom(transaction, roomId) {
+  // Each write updates the same room document, including when the room query is empty.
+  const lockId = crypto.createHash("sha256").update(roomId).digest("hex");
+  const lockRef = db.collection("_bookingRoomLocks").doc(lockId);
+  await transaction.get(lockRef);
+  const bookings = await transaction.get(db.collection("bookings").where("roomId", "==", roomId));
+  return { lockRef, bookings };
+}
+
+async function createConcurrencyBookingBatch(input) {
+  if (!Array.isArray(input) || input.length === 0 || input.length > MAX_CONCURRENCY_BATCH_BOOKINGS) {
+    throw new HttpsError("invalid-argument", `Provide 1 to ${MAX_CONCURRENCY_BATCH_BOOKINGS} bookings.`);
+  }
+  const bookings = input.map((booking) => {
+    const data = concurrencyBookingData(booking);
+    const candidate = { ...data, id: concurrencyBookingId(data.id) };
+    return { candidate, interval: concurrencyBookingInterval(candidate) };
+  });
+  const roomId = bookings[0].candidate.roomId;
+  const day = CONCURRENCY_BOOKING_DAY.format(bookings[0].interval.start);
+  const ids = new Set();
+  let previousEnd = -Infinity;
+  bookings.sort((a, b) => a.interval.start - b.interval.start);
+  for (const { candidate, interval } of bookings) {
+    if (ids.has(candidate.id)) throw new HttpsError("invalid-argument", "Booking IDs must be unique.");
+    ids.add(candidate.id);
+    if (candidate.roomId !== roomId || CONCURRENCY_BOOKING_DAY.format(interval.start) !== day ||
+      CONCURRENCY_BOOKING_DAY.format(interval.end - 1) !== day) {
+      throw new HttpsError("invalid-argument", "Bookings must be for the same room and day.");
+    }
+    if (interval.start < previousEnd) {
+      throw new HttpsError("invalid-argument", "Booking times must not overlap.");
+    }
+    previousEnd = interval.end;
+  }
+
+  const bookingCollection = db.collection("bookings");
+  const refs = bookings.map(({ candidate }) => bookingCollection.doc(candidate.id));
+  await db.runTransaction(async (transaction) => {
+    const snapshots = await Promise.all(refs.map((ref) => transaction.get(ref)));
+    if (snapshots.some((snapshot) => snapshot.exists)) {
+      throw new HttpsError("already-exists", "This booking was already created.");
+    }
+    const room = await readConcurrencyRoom(transaction, roomId);
+    for (const { candidate, interval } of bookings) {
+      assertConcurrencyAvailability(room.bookings, candidate, interval);
+    }
+    for (const [index, { candidate }] of bookings.entries()) {
+      transaction.create(refs[index], candidate);
+    }
+    transaction.set(room.lockRef, { updatedAt: FieldValue.serverTimestamp() });
+  });
+}
+
+exports.saveBookingWithConcurrency = onCall(APP_HTTPS_OPTIONS, async (request) => {
+  if (!request.auth?.uid) throw new HttpsError("unauthenticated", "Sign in is required before booking a room.");
+  const operation = request.data?.operation;
+  if (operation === "createBatch") {
+    await createConcurrencyBookingBatch(request.data.bookings);
+    return { success: true };
+  }
+  const changes = concurrencyBookingData(request.data?.booking);
+  const bookingId = concurrencyBookingId(request.data?.bookingId);
   if (operation !== "create" && operation !== "update") {
     throw new HttpsError("invalid-argument", "Booking operation is invalid.");
   }
@@ -3123,27 +3215,14 @@ exports.saveBookingWithConcurrency = onCall(APP_HTTPS_OPTIONS, async (request) =
     if (operation === "update" && !currentSnapshot.exists) throw new HttpsError("not-found", "Booking was not found.");
 
     const candidate = { ...(currentSnapshot.exists ? currentSnapshot.data() : {}), ...changes, id: bookingId };
-    if (typeof candidate.roomId !== "string" || !candidate.roomId || !candidate.startTime || !candidate.endTime) {
-      throw new HttpsError("invalid-argument", "Room and booking times are required.");
-    }
-    const startTime = concurrencyTimestamp(candidate.startTime, "startTime");
-    const endTime = concurrencyTimestamp(candidate.endTime, "endTime");
-    if (endTime.toMillis() <= startTime.toMillis()) {
-      throw new HttpsError("invalid-argument", "Booking end time must be after its start time.");
-    }
-
-    const roomBookings = await transaction.get(db.collection("bookings").where("roomId", "==", candidate.roomId));
-    const conflict = concurrencyBlocksRoom(candidate.status) && roomBookings.docs.some((snapshot) => {
-      if (snapshot.id === bookingId) return false;
-      const existing = snapshot.data();
-      return concurrencyBlocksRoom(existing.status) && existing.startTime && existing.endTime &&
-        existing.startTime.toMillis() < endTime.toMillis() && existing.endTime.toMillis() > startTime.toMillis();
-    });
-    if (conflict) throw new HttpsError("already-exists", "This room is already booked for the selected time.");
+    const interval = concurrencyBookingInterval(candidate);
+    const room = await readConcurrencyRoom(transaction, candidate.roomId);
+    assertConcurrencyAvailability(room.bookings, candidate, interval);
 
     if (operation === "create") {
       transaction.create(bookingRef, candidate);
     } else transaction.update(bookingRef, changes);
+    transaction.set(room.lockRef, { updatedAt: FieldValue.serverTimestamp() });
   });
   return { success: true };
 });

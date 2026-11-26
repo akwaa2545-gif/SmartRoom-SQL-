@@ -10,6 +10,7 @@ const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const sql = require("mssql");
 const { getConfig } = require("./config");
 const { createHealthResponse } = require("./health");
+const { createSqlBookingService } = require("./booking-creation");
 const {
   currentBangkokMonth,
   leaderboardEntries,
@@ -26,6 +27,10 @@ const {
   emailsForUser,
   toDate,
   getCheckInWindowState,
+  currentBangkokDayStart,
+  requiredText,
+  optionalText,
+  parseBookingTime,
   createToken,
   hashToken,
 } = require("./core");
@@ -51,12 +56,15 @@ if (localMode) {
 const databaseId = localMode ? undefined : process.env.FIREBASE_DATABASE_ID;
 const db = databaseId ? getFirestore(databaseId) : getFirestore();
 const pool = new sql.ConnectionPool(config.sql);
+const {
+  createSingle: createSqlBooking,
+  createBatch: createSqlBookingBatch,
+} = createSqlBookingService({ sql, pool, yageoDomain: config.yageoDomain });
 const requestTimes = new Map();
 const adminLoginTimes = new Map();
 const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const ADMIN_SESSION_ACTIVE_WINDOW_MS = 5 * 60 * 1000;
 const ADMIN_SESSION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-const BANGKOK_UTC_OFFSET_MS = 7 * 60 * 60 * 1000;
 let adminActivityWarningShown = false;
 const MASCOT_IDS = new Set([
   "king-cat", "penguin", "bunny", "pig", "fox", "panda",
@@ -69,17 +77,6 @@ const ANNOUNCEMENT_AUDIENCES = new Set(["all", "guests", "logged_in"]);
 const ANNOUNCEMENT_CATEGORIES = new Set([
   "info", "alert", "warning", "success", "maintenance", "event",
 ]);
-
-function currentBangkokDayStart(now = new Date()) {
-  const bangkokNow = new Date(now.getTime() + BANGKOK_UTC_OFFSET_MS);
-  return new Date(
-    Date.UTC(
-      bangkokNow.getUTCFullYear(),
-      bangkokNow.getUTCMonth(),
-      bangkokNow.getUTCDate(),
-    ) - BANGKOK_UTC_OFFSET_MS,
-  );
-}
 
 function json(response, status, body) {
   response.writeHead(status, {
@@ -569,41 +566,6 @@ function escapeHtml(value) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
-}
-
-function requiredText(value, name, maxLength) {
-  const text = typeof value === "string" ? value.trim() : "";
-  if (!text || text.length > maxLength)
-    throw new ApiError(400, `invalid-${name}`, `${name} is invalid.`);
-  return text;
-}
-
-function optionalText(value, name, maxLength) {
-  if (value === undefined || value === null) return "";
-  if (typeof value !== "string")
-    throw new ApiError(400, `invalid-${name}`, `${name} is invalid.`);
-  const text = value.trim();
-  if (text.length > maxLength)
-    throw new ApiError(400, `invalid-${name}`, `${name} is invalid.`);
-  return text;
-}
-
-function parseBookingTime(value, name) {
-  if (typeof value !== "string" || value.length > 64) {
-    throw new ApiError(
-      400,
-      "invalid-booking-time",
-      `${name} must be a valid ISO date-time.`,
-    );
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime()))
-    throw new ApiError(
-      400,
-      "invalid-booking-time",
-      `${name} must be a valid ISO date-time.`,
-    );
-  return date;
 }
 
 function sqlBookingFromRecord(record) {
@@ -1743,144 +1705,6 @@ async function getSqlCancellationContext(bookingId, token) {
     startTime: toIsoDate(booking.startTime),
     endTime: toIsoDate(booking.endTime),
     status: booking.status,
-  };
-}
-
-async function createSqlBooking(input, requesterUid) {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    throw new ApiError(400, "invalid-booking", "Booking details are invalid.");
-  }
-  const id =
-    input.id === undefined || input.id === null
-      ? require("node:crypto").randomUUID()
-      : assertBookingId(input.id);
-  const roomId = assertBookingId(input.roomId);
-  const title = requiredText(input.title, "title", 200);
-  const organizer = requiredText(input.organizer, "organizer", 100);
-  const email = assertYageoEmail(input.email, config.yageoDomain);
-  const department = optionalText(input.department, "department", 120);
-  const employeeId = optionalText(input.employeeId, "employee-id", 60);
-  const deskNumber = optionalText(input.deskNumber, "desk-number", 60);
-  const emailDisplayName = optionalText(
-    input.emailDisplayName,
-    "email-display-name",
-    200,
-  );
-  const emailJobTitle = optionalText(
-    input.emailJobTitle,
-    "email-job-title",
-    200,
-  );
-  const emailDepartment = optionalText(
-    input.emailDepartment,
-    "email-department",
-    200,
-  );
-  const startTime = parseBookingTime(input.startTime, "startTime");
-  const endTime = parseBookingTime(input.endTime, "endTime");
-  if (endTime <= startTime)
-    throw new ApiError(400, "invalid-booking-time", "Booking time is invalid.");
-  const bookingWindow = getCheckInWindowState({ startTime, endTime });
-  if (bookingWindow.state === "invalid" || bookingWindow.state === "expired")
-    throw new ApiError(
-      412,
-      "invalid-booking-time",
-      "Booking time is no longer available.",
-    );
-  const transaction = new sql.Transaction(pool);
-  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
-  try {
-    const roomLock = await transaction
-      .request()
-      .input("resource", sql.NVarChar(255), `SmartRoom.Booking.Room.${roomId}`)
-      .query(`DECLARE @lockResult int;
-        EXEC @lockResult = sp_getapplock
-          @Resource = @resource,
-          @LockMode = N'Exclusive',
-          @LockOwner = N'Transaction',
-          @LockTimeout = 10000;
-        SELECT @lockResult AS LockResult;`);
-    if ((roomLock.recordset[0]?.LockResult ?? -999) < 0)
-      throw new ApiError(
-        503,
-        "booking-lock-timeout",
-        "Another booking for this room is being processed. Please try again.",
-      );
-    const request = transaction.request();
-    const room = await request
-      .input("roomId", sql.NVarChar(128), roomId)
-      .query(
-        "SELECT TOP 1 Id FROM dbo.Rooms WITH (UPDLOCK, HOLDLOCK) WHERE Id = @roomId;",
-      );
-    if (!room.recordset.length)
-      throw new ApiError(
-        404,
-        "room-not-found",
-        "The selected room does not exist.",
-      );
-    const overlap = await request
-      .input("startTime", sql.DateTime2, startTime)
-      .input("endTime", sql.DateTime2, endTime)
-      .query(`SELECT TOP 1 Id FROM dbo.Bookings WITH (UPDLOCK, HOLDLOCK)
-        WHERE RoomId = @roomId
-          AND Status NOT IN (N'REJECTED', N'NO_SHOW')
-          AND NOT (Status = N'CONFIRMED' AND ActualStartTime IS NULL AND DATEADD(minute, 15, StartTime) < SYSUTCDATETIME())
-          AND StartTime < @endTime AND EndTime > @startTime;`);
-    if (overlap.recordset.length)
-      throw new ApiError(
-        409,
-        "booking-conflict",
-        "This room is already booked for the selected time.",
-      );
-    const scheduledAt = bookingWindow.window.opensAt;
-    await transaction
-      .request()
-      .input("id", sql.NVarChar(128), id)
-      .input("roomId", sql.NVarChar(128), roomId)
-      .input("title", sql.NVarChar(200), title)
-      .input("organizer", sql.NVarChar(100), organizer)
-      .input("department", sql.NVarChar(120), department)
-      .input("employeeId", sql.NVarChar(60), employeeId)
-      .input("deskNumber", sql.NVarChar(60), deskNumber)
-      .input("email", sql.NVarChar(254), email)
-      .input("displayName", sql.NVarChar(200), emailDisplayName)
-      .input("jobTitle", sql.NVarChar(200), emailJobTitle)
-      .input("emailDepartment", sql.NVarChar(200), emailDepartment)
-      .input("createdByUid", sql.NVarChar(128), requesterUid)
-      .input("startTime", sql.DateTime2, startTime)
-      .input("endTime", sql.DateTime2, endTime)
-      .input("scheduledAt", sql.DateTime2, scheduledAt)
-      .input("closedAt", sql.DateTime2, bookingWindow.window.closesAt)
-      .query(`INSERT INTO dbo.Bookings (Id, RoomId, Title, Organizer, Department, EmployeeId, DeskNumber, Email, EmailDisplayName, EmailJobTitle, EmailDepartment, CreatedByUid, StartTime, EndTime, VerificationEmailStatus, VerificationEmailScheduledAt, VerificationWindowOpenedAt, VerificationWindowClosedAt, VerificationTokenHash, VerificationTokenCreatedAt, VerificationTokenExpiresAt)
-        VALUES (@id, @roomId, @title, @organizer, @department, @employeeId, @deskNumber, @email, @displayName, @jobTitle, @emailDepartment, @createdByUid, @startTime, @endTime, N'queued', @scheduledAt, @scheduledAt, @closedAt, NULL, NULL, NULL);`);
-    await transaction
-      .request()
-      .input("bookingId", sql.NVarChar(128), id)
-      .input("scheduledAt", sql.DateTime2, scheduledAt)
-      .query(`INSERT INTO dbo.EmailQueue (BookingId, ScheduledAt, Status)
-        VALUES (@bookingId, @scheduledAt, N'queued');`);
-    await transaction.commit();
-  } catch (cause) {
-    await transaction.rollback().catch(() => undefined);
-    throw cause;
-  }
-  return {
-    booking: {
-      id,
-      roomId,
-      title,
-      organizer,
-      department,
-      employeeId,
-      deskNumber,
-      email,
-      startTime: startTime.toISOString(),
-      endTime: endTime.toISOString(),
-      status: "CONFIRMED",
-      verificationEmailStatus: "queued",
-    },
-    status: "queued",
-    scheduledAt: bookingWindow.window.opensAt.toISOString(),
   };
 }
 
@@ -3739,6 +3563,13 @@ const requestHandler = async (request, response) => {
       return json(response, 200, {
         success: true,
         data: { history: await listSqlRoomMaintenanceHistory() },
+      });
+    }
+    if (request.method === "POST" && url.pathname === "/api/bookings/batch") {
+      const user = await requireFirebaseUser(request);
+      return json(response, 201, {
+        success: true,
+        data: await createSqlBookingBatch(await body(request), user.uid),
       });
     }
     if (request.method === "POST" && url.pathname === "/api/bookings") {

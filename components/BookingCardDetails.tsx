@@ -1,10 +1,10 @@
 import React from 'react';
 import type { Booking } from '../types';
-import { formatDepartment, formatTimeRange, TRANSLATIONS, translateText } from '../translations';
+import { formatDepartment, formatTimeRange, TRANSLATIONS, translateText, type Language } from '../translations';
 
 interface BookingCardDetailsProps {
   booking: Booking;
-  language: 'th' | 'en';
+  language: Language;
 }
 
 export default function BookingCardDetails({ booking, language }: BookingCardDetailsProps) {

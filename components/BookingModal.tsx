@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Room, Booking, BookingStatus } from '../types';
 import { X, Calendar, Clock, User, AlertCircle, Building2, IdCard, Trash2 } from 'lucide-react';
-import { TRANSLATIONS, formatDate, formatTimeValue, translateText, isRoomClosedAt, formatDepartment, getDepartmentSelectOptions } from '../translations';
+import { TRANSLATIONS, formatDate, formatTimeValue, translateText, isRoomClosedAt, formatDepartment, getDepartmentSelectOptions, type Language, uiText } from '../translations';
 import { getBookingDepartmentClass, getBookingDepartmentDotClass } from '../bookingVisualStyles';
 import { BOOKABLE_HOURS, BOOKING_START_HOUR, BOOKING_END_HOUR } from '../constants';
 
@@ -11,7 +11,7 @@ interface BookingModalProps {
     isOpen: boolean;
     onClose: () => void;
     onConfirm: (bookingData: { title: string; organizer: string; department: string; employeeId: string; date: string; selectedHours: number[] }) => void;
-    language: 'th' | 'en';
+    language: Language;
     initialDate?: string;
     initialHours?: number[];
 }
@@ -96,7 +96,9 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
             const labelTh = `${daysOfWeekTh[d.getDay()]} ${displayDate}`;
             const labelEn = `${daysOfWeekEn[d.getDay()]}, ${displayDate}`;
 
-            dates.push({ value, label: language === 'th' ? labelTh : labelEn });
+            const label = language === 'th' ? labelTh : language === 'en' ? labelEn
+                : `${formatDate(d, language, { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric' })}`;
+            dates.push({ value, label });
         }
         return dates;
     }, [language]);
@@ -208,7 +210,7 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
         // Basic Validation
         if (selectedHours.length === 0) {
             if (selectedDateBookings.length === 0) {
-                setError(language === 'th' ? 'กรุณาคลิกเลือกช่วงเวลาต้องการจองบนตารางเวลาด้านซ้าย' : 'Please select at least one booking slot on the left timeline');
+                setError(uiText(language, 'Please select at least one booking slot on the left timeline', 'กรุณาคลิกเลือกช่วงเวลาต้องการจองบนตารางเวลาด้านซ้าย', '左のタイムラインで予約する時間帯を1つ以上選択してください。', '請在左側時程表上選擇至少一個預約時段。', '请在左侧日程表上选择至少一个预订时段。'));
                 return;
             }
             // If they cleared all pre-existing bookings, we allow empty selectedHours to trigger cancellation
@@ -217,19 +219,19 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
         }
 
         if (selectedHours.some(hour => !Number.isInteger(hour) || hour < BOOKING_START_HOUR || hour >= BOOKING_END_HOUR)) {
-            setError(language === 'th' ? 'สามารถจองห้องได้เฉพาะเวลา 07:00 - 19:00 เท่านั้น' : 'Rooms can only be booked between 07:00 and 19:00.');
+            setError(uiText(language, 'Rooms can only be booked between 07:00 and 19:00.', 'สามารถจองห้องได้เฉพาะเวลา 07:00 - 19:00 เท่านั้น', '会議室を予約できるのは07:00から19:00までです。', '會議室僅可預約 07:00 至 19:00 的時段。', '会议室仅可预订 07:00 至 19:00 的时段。'));
             return;
         }
 
         const hasPast = selectedHours.some(hour => isTimeSlotDisabled(date, `${hour.toString().padStart(2, '0')}:00`));
         if (hasPast) {
-            setError(language === 'th' ? 'ไม่สามารถจองช่วงเวลาที่ผ่านมาแล้วได้' : 'Cannot book booking slots in the past');
+            setError(uiText(language, 'Cannot book booking slots in the past', 'ไม่สามารถจองช่วงเวลาที่ผ่านมาแล้วได้', '過ぎた時間帯は予約できません。', '無法預約已過的時段。', '无法预订已过的时段。'));
             return;
         }
 
         const hasClosed = selectedHours.some(hour => isRoomClosedAt(room, date, hour).closed);
         if (hasClosed) {
-            setError(language === 'th' ? 'ไม่สามารถจองช่วงเวลาที่ห้องปิดปรับปรุง/ไม่เปิดทำการได้' : 'Cannot book during closed/maintenance periods');
+            setError(uiText(language, 'Cannot book during closed/maintenance periods', 'ไม่สามารถจองช่วงเวลาที่ห้องปิดปรับปรุง/ไม่เปิดทำการได้', '休室中やメンテナンス中は予約できません。', '暫停開放或維護期間無法預約。', '暂停开放或维护期间无法预订。'));
             return;
         }
 
@@ -244,17 +246,17 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
         }
 
         if (!/^\d{7}$/.test(employeeId)) {
-            setError(language === 'th' ? 'กรุณากรอกรหัสพนักงานเป็นตัวเลข 7 หลัก' : 'Employee ID must be exactly 7 digits');
+            setError(uiText(language, 'Employee ID must be exactly 7 digits', 'กรุณากรอกรหัสพนักงานเป็นตัวเลข 7 หลัก', '社員番号は7桁の数字で入力してください。', '員工編號必須是 7 位數字。', '员工编号必须是 7 位数字。'));
             return;
         }
 
         if (!deskNumber) {
-            setError(language === 'th' ? 'กรุณากรอกเบอร์โต๊ะ' : 'Please enter a desk number');
+            setError(uiText(language, 'Please enter a desk number', 'กรุณากรอกเบอร์โต๊ะ', '座席番号を入力してください。', '請輸入座位號碼。', '请输入座位号。'));
             return;
         }
 
         if (!/^\d{4}$/.test(deskNumber)) {
-            setError(language === 'th' ? 'กรุณากรอกเบอร์โต๊ะเป็นตัวเลขสี่หลัก (4 ตัว)' : 'Desk number must be exactly 4 digits');
+            setError(uiText(language, 'Desk number must be exactly 4 digits', 'กรุณากรอกเบอร์โต๊ะเป็นตัวเลขสี่หลัก (4 ตัว)', '座席番号は4桁の数字で入力してください。', '座位號碼必須是 4 位數字。', '座位号必须是 4 位数字。'));
             return;
         }
 
@@ -306,7 +308,7 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
                             const isPast = isTimeSlotDisabled(date, `${hour.toString().padStart(2, '0')}:00`);
                             const closureCheck = isRoomClosedAt(room, date, hour);
                             const isClosed = closureCheck.closed;
-                            const closureReason = translateText(closureCheck.reason || '', language) || (language === 'th' ? 'ปิดปรับปรุงห้องชั่วคราว' : 'Temporarily Closed');
+                            const closureReason = translateText(closureCheck.reason || '', language) || (uiText(language, 'Temporarily Closed', 'ปิดปรับปรุงห้องชั่วคราว', '一時閉鎖', '暫停開放', '暂停开放'));
                             const isSelected = selectedHours.includes(hour);
 
                             return (
@@ -328,18 +330,18 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
                                                             : 'bg-white border-slate-200 text-slate-400 hover:border-orange-300 hover:text-orange-500 hover:shadow-sm cursor-pointer'
                                             }`}
                                         title={isPast
-                                            ? (language === 'th' ? 'ผ่านเวลาจองแล้ว' : 'This slot is in the past')
+                                            ? (uiText(language, 'This slot is in the past', 'ผ่านเวลาจองแล้ว', 'この時間帯はすでに過ぎています', '此時段已過', '此时段已过'))
                                             : isClosed
-                                                ? `${language === 'th' ? 'ปิดปรับปรุง:' : 'Closed:'} ${closureReason}`
+                                                ? `${uiText(language, 'Closed:', 'ปิดปรับปรุง:', '閉鎖：', '已關閉：', '已关闭：')} ${closureReason}`
                                                 : isSelected
-                                                    ? (language === 'th' ? 'คลิกซ้ำเพื่อยกเลิกการเลือก' : 'Click again to deselect')
+                                                    ? (uiText(language, 'Click again to deselect', 'คลิกซ้ำเพื่อยกเลิกการเลือก', 'もう一度クリックすると選択を解除します', '再次點選可取消選取', '再次点击可取消选择'))
                                                     : booking
-                                                        ? `${language === 'th' ? 'จองแล้ว:' : 'Booked:'} ${translateText(booking.title, language)} (${booking.organizer} - ${formatDepartment(booking.department) || '-'})`
-                                                        : (language === 'th' ? 'คลิกเพื่อเลือกจับจองช่วงเวลานี้' : 'Click to select this slot')
+                                                        ? `${uiText(language, 'Booked:', 'จองแล้ว:', '予約済み：', '已預約：', '已预订：')} ${translateText(booking.title, language)} (${booking.organizer} - ${formatDepartment(booking.department) || '-'})`
+                                                        : (uiText(language, 'Click to select this slot', 'คลิกเพื่อเลือกจับจองช่วงเวลานี้', 'この時間帯をクリックして選択', '點選以選取此時段', '点击选择此时段'))
                                         }
                                     >
                                         {isPast ? (
-                                            <span className="text-slate-400 italic font-medium">{language === 'th' ? 'เลยเวลาจอง' : 'Passed'}</span>
+                                            <span className="text-slate-400 italic font-medium">{uiText(language, 'Passed', 'เลยเวลาจอง', '終了', '已過', '已过')}</span>
                                         ) : isClosed ? (
                                             <span className="text-rose-500 font-bold italic truncate flex items-center">
                                                 <span className="w-1.5 h-1.5 rounded-full bg-rose-500 mr-1.5 flex-shrink-0 animate-pulse"></span>
@@ -347,7 +349,7 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
                                             </span>
                                         ) : isSelected ? (
                                             <span className="text-white font-bold truncate">
-                                                {booking ? translateText(booking.title, language) : (language === 'th' ? 'เลือกแล้ว' : 'Selected')}
+                                                {booking ? translateText(booking.title, language) : (uiText(language, 'Selected', 'เลือกแล้ว', '選択済み', '已選取', '已选择'))}
                                             </span>
                                         ) : booking ? (
                                             <span className="font-bold truncate flex items-center text-inherit">
@@ -365,9 +367,9 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
 
                     <div className="mt-4 pt-2 border-t border-slate-200 flex flex-wrap gap-x-4 gap-y-1 justify-start text-[10px] text-slate-500 flex-shrink-0">
                         <div className="flex items-center"><div className="w-2.5 h-2.5 bg-white border border-slate-300 rounded mr-1"></div> {t.free}</div>
-                        <div className="flex items-center"><div className="w-2.5 h-2.5 bg-orange-500 border border-orange-600 rounded mr-1"></div> {language === 'th' ? 'กำลังเลือกจอง' : 'Selected'}</div>
-                        <div className="flex items-center"><div className="w-2.5 h-2.5 bg-orange-50 border border-orange-200 rounded mr-1"></div> {language === 'th' ? 'มีผู้จองแล้ว' : 'Booked by Others'}</div>
-                        <div className="flex items-center"><div className="w-2.5 h-2.5 bg-slate-100 border border-slate-200 rounded mr-1"></div> {language === 'th' ? 'เลยเวลา' : 'Passed'}</div>
+                        <div className="flex items-center"><div className="w-2.5 h-2.5 bg-orange-500 border border-orange-600 rounded mr-1"></div> {uiText(language, 'Selected', 'กำลังเลือกจอง', '選択済み', '已選取', '已选择')}</div>
+                        <div className="flex items-center"><div className="w-2.5 h-2.5 bg-orange-50 border border-orange-200 rounded mr-1"></div> {uiText(language, 'Booked by Others', 'มีผู้จองแล้ว', '他の利用者が予約済み', '已由他人預約', '已由他人预订')}</div>
+                        <div className="flex items-center"><div className="w-2.5 h-2.5 bg-slate-100 border border-slate-200 rounded mr-1"></div> {uiText(language, 'Passed', 'เลยเวลา', '終了', '已過', '已过')}</div>
                         <div className="flex items-center"><div className="w-2.5 h-2.5 bg-rose-50 border border-rose-200 rounded mr-1"></div> {t.statusClosed}</div>
                     </div>
                 </div>
@@ -377,7 +379,7 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
                     <div className="flex justify-between items-start gap-3 mb-5 sm:mb-6 flex-shrink-0">
                         <div className="min-w-0">
                             <h2 className="text-lg sm:text-xl font-bold text-slate-900 flex items-center leading-tight break-words">
-                                {language === 'th' ? `จอง ${room.name}` : `Book ${room.name}`}
+                                {uiText(language, `Book ${room.name}`, `จอง ${room.name}`, `${room.name}を予約`, `預約 ${room.name}`, `预订 ${room.name}`)}
                             </h2>
                             <p className="text-sm text-slate-500">{getRoomTypeLabel(room.type)} • {room.capacity} {t.people}</p>
                         </div>
@@ -426,7 +428,7 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
                                 value={title}
                                 onChange={(e) => setTitle(e.target.value)}
                                 className="w-full px-3 py-2.5 text-base sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent"
-                                placeholder={language === 'th' ? "ประชุม" : "Meeting"}
+                                placeholder={uiText(language, "Meeting", "ประชุม", '会議', '會議', '会议')}
                             />
                         </div>
 
@@ -441,13 +443,13 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
                                         value={organizer}
                                         onChange={(e) => setOrganizer(e.target.value)}
                                         className="w-full pl-9 pr-3 py-2.5 text-base sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent"
-                                        placeholder={language === 'th' ? "Name" : "Name"}
+                                        placeholder={uiText(language, "Name", "Name", '氏名', '姓名', '姓名')}
                                     />
                                 </div>
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-slate-700 mb-1.5 leading-snug">
-                                    {language === 'th' ? 'รหัสพนักงาน (ตัวเลข 7 หลัก)' : 'Employee ID (7 digits)'}
+                                    {uiText(language, 'Employee ID (7 digits)', 'รหัสพนักงาน (ตัวเลข 7 หลัก)', '社員番号（7桁）', '員工編號（7 位數字）', '员工编号（7 位数字）')}
                                 </label>
                                 <div className="relative">
                                     <IdCard className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
@@ -483,7 +485,7 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
 
                         <div>
                             <label className="block text-sm font-medium text-slate-700 mb-1.5 leading-snug">
-                                {language === 'th' ? 'เบอร์โต๊ะ (ตัวเลข 4 หลัก)' : 'Desk Number (4 digits)'}
+                                {uiText(language, 'Desk Number (4 digits)', 'เบอร์โต๊ะ (ตัวเลข 4 หลัก)', '座席番号（4桁）', '座位號碼（4 位數字）', '座位号（4 位数字）')}
                             </label>
                             <div className="relative">
                                 <span className="absolute left-3 top-2.5 text-xs font-bold text-slate-400 select-none">#</span>
@@ -494,7 +496,7 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
                                     value={deskNumber}
                                     onChange={(e) => setDeskNumber(e.target.value.replace(/\D/g, ''))}
                                     className="w-full pl-9 pr-3 py-2.5 text-base sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent font-medium"
-                                    placeholder={language === 'th' ? "เช่น ####" : "e.g. ####"}
+                                    placeholder={uiText(language, "e.g. ####", "เช่น ####", '例：####', '例如 ####', '例如 ####')}
                                 />
                             </div>
                         </div>
@@ -503,7 +505,7 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
                             <Clock className="w-5 h-5 text-orange-500 mr-2 flex-shrink-0 mt-0.5" />
                             <div>
                                 <div className="text-xs font-bold text-orange-700 uppercase tracking-wider mb-0.5">
-                                    {language === 'th' ? 'ช่วงเวลาที่เลือกจอง' : 'Selected Booking Times'}
+                                    {uiText(language, 'Selected Booking Times', 'ช่วงเวลาที่เลือกจอง', '選択した予約時間帯', '已選取的預約時段', '已选择的预订时段')}
                                 </div>
                                 {activeSelectedHours.length > 0 ? (
                                     <div className="text-sm font-semibold text-orange-950">
@@ -511,7 +513,7 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
                                     </div>
                                 ) : (
                                     <div className="text-sm font-medium text-slate-500 italic leading-snug">
-                                        {language === 'th' ? 'กรุณาคลิกเลือกช่วงเวลาที่คุณต้องการจองบนตารางเวลาด้านซ้าย' : 'Please click to select your desired booking times on the left timeline'}
+                                        {uiText(language, 'Please click to select your desired booking times on the left timeline', 'กรุณาคลิกเลือกช่วงเวลาที่คุณต้องการจองบนตารางเวลาด้านซ้าย', '左のタイムラインで予約したい時間帯を選択してください。', '請在左側時程表上選取要預約的時段。', '请在左侧日程表上选择要预订的时段。')}
                                     </div>
                                 )}
                             </div>
@@ -522,14 +524,14 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
                                 <button
                                     type="button"
                                     onClick={() => {
-                                        if (window.confirm(language === 'th' ? `คุณแน่ใจหรือไม่ที่จะยกเลิกการจองทั้งหมดในวันที่ ${formatDate(selectedDateObj, language)} ของห้อง ${room.name}?` : `Are you sure you want to cancel all bookings on ${formatDate(selectedDateObj, language)} for ${room.name}?`)) {
+                                        if (window.confirm(uiText(language, `Are you sure you want to cancel all bookings on ${formatDate(selectedDateObj, language)} for ${room.name}?`, `คุณแน่ใจหรือไม่ที่จะยกเลิกการจองทั้งหมดในวันที่ ${formatDate(selectedDateObj, language)} ของห้อง ${room.name}?`, `${room.name}の${formatDate(selectedDateObj, language)}の予約をすべてキャンセルしますか？`, `確定要取消 ${room.name} 於 ${formatDate(selectedDateObj, language)} 的所有預約嗎？`, `确定要取消 ${room.name} 于 ${formatDate(selectedDateObj, language)} 的所有预订吗？`))) {
                                             onConfirm({ title: '', organizer: '', department: '', employeeId: '', date, selectedHours: [] });
                                         }
                                     }}
                                     className="w-full px-4 py-2 bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors font-semibold shadow-sm flex items-center justify-center space-x-1.5"
                                 >
                                     <Trash2 className="w-4 h-4 flex-shrink-0" />
-                                    <span>{language === 'th' ? 'ยกเลิกการจองนี้ (คืนเวลาห้อง)' : 'Cancel Booking (Release Room)'}</span>
+                                    <span>{uiText(language, 'Cancel Booking (Release Room)', 'ยกเลิกการจองนี้ (คืนเวลาห้อง)', '予約をキャンセルして会議室を解放', '取消預約（釋出會議室）', '取消预订（释放会议室）')}</span>
                                 </button>
                             )}
                             <div className="flex flex-col sm:flex-row gap-3 w-full">

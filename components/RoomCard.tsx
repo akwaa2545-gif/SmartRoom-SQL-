@@ -7,6 +7,7 @@ import {
   translateText,
   isRoomClosedAt,
   isRoomCurrentlyClosed,
+  type Language, uiText,
 } from "../translations";
 import { BOOKING_START_HOUR, BOOKING_END_HOUR } from "../constants";
 import {
@@ -23,7 +24,7 @@ interface RoomCardProps {
   room: Room;
   currentBookings: Booking[];
   onBook: (room: Room) => void;
-  language: "th" | "en";
+  language: Language;
 }
 
 const RoomCard: React.FC<RoomCardProps> = ({
@@ -35,11 +36,9 @@ const RoomCard: React.FC<RoomCardProps> = ({
   const t = TRANSLATIONS[language];
   const now = new Date();
   const temporarilyDisabledLabel =
-    language === "th" ? "ปิดใช้งานชั่วคราว" : "Temporarily Disabled";
+    uiText(language, "Temporarily Disabled", "ปิดใช้งานชั่วคราว", '一時利用停止', '暫停使用', '暂停使用');
   const checkInWindowTooltip =
-    language === "th"
-      ? "Check in ได้ภายใน 15 นาทีก่อนหรือหลังเวลาเริ่มจอง เช่น หากเริ่มเวลา 15:00 น. สามารถ Check in ได้ตั้งแต่ 14:45 น. ถึง 15:15 น."
-      : "Check in within 15 minutes before or after the booking start time. For example, if the booking starts at 15:00, check-in is allowed from 14:45 to 15:15.";
+    uiText(language, "Check in within 15 minutes before or after the booking start time. For example, if the booking starts at 15:00, check-in is allowed from 14:45 to 15:15.", "Check in ได้ภายใน 15 นาทีก่อนหรือหลังเวลาเริ่มจอง เช่น หากเริ่มเวลา 15:00 น. สามารถ Check in ได้ตั้งแต่ 14:45 น. ถึง 15:15 น.", '予約開始時刻の前後15分以内にチェックインしてください。たとえば開始が15:00の場合、14:45から15:15までチェックインできます。', '請在預約開始前後 15 分鐘內報到。例如預約於 15:00 開始，可在 14:45 至 15:15 報到。', '请在预订开始前后 15 分钟内签到。例如预订于 15:00 开始，可在 14:45 至 15:15 签到。');
   const getBookingDisplayState = (booking: Booking): BookingDisplayState =>
     getSharedBookingDisplayState(booking, now);
 
@@ -97,17 +96,14 @@ const RoomCard: React.FC<RoomCardProps> = ({
 
   const formatHour = (hour?: number) => {
     const h = hour !== undefined ? hour : BOOKING_START_HOUR;
-    if (language === "en") {
-      return `${String(h).padStart(2, "0")}:00`;
-    }
-    return `${String(h).padStart(2, "0")}:00 น.`;
+    return formatTimeString(`${String(h).padStart(2, "0")}:00`, language);
   };
 
   // Convert room type values based on selected language for elegance
   const getRoomTypeLabel = (type: string) => {
-    if (type === "Meeting") return t.meetingRoom;
-    if (type === "Reception") return t.receptionArea;
-    if (type === "Training") return t.trainingRoom;
+    if (type === "Meeting" || type === "Meeting Room") return t.meetingRoom;
+    if (type === "Reception" || type === "Reception Area") return t.receptionArea;
+    if (type === "Training" || type === "Training Room") return t.trainingRoom;
     return type;
   };
   return (

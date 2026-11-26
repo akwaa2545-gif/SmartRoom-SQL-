@@ -18,6 +18,7 @@ import {
 import RoomCard from "./components/RoomCard";
 import BookingModal from "./components/BookingModal";
 import Dashboard from "./components/Dashboard";
+import LanguageSelect from "./components/LanguageSelect";
 import LeaderboardPage from "./components/LeaderboardPage";
 import AnnouncementModal from "./components/AnnouncementModal";
 import { DashboardSkeleton } from "./components/SkeletonLoader";
@@ -32,6 +33,11 @@ import {
   isRoomClosureExpired,
   isRoomClosedAt,
   isRoomCurrentlyClosed,
+  formatDate,
+  isLanguage,
+  localeOf,
+  uiText,
+  type Language,
 } from "./translations";
 import {
   LayoutGrid,
@@ -42,7 +48,12 @@ import {
   XCircle,
   AlertCircle,
   BookOpen,
+  Armchair,
+  GraduationCap,
+  Layers,
   Menu,
+  ChevronLeft,
+  Presentation,
   Trophy,
   X,
 } from "lucide-react";
@@ -60,7 +71,6 @@ import {
   where,
   deleteField,
 } from "firebase/firestore";
-import { signInAnonymously, onAuthStateChanged } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
 import {
   db,
@@ -68,11 +78,13 @@ import {
   functions,
   handleFirestoreError,
   OperationType,
-  testFirestoreConnection,
+  ensureFirebaseUser,
 } from "./firebase";
 import { isBookingNoCheckIn, isBookingRoomInUse } from "./utils/bookingStatus";
+import type { BookingTimeRange } from "./utils/bookingRanges";
 import {
   createPortableBooking,
+  createPortableBookingBatch,
   cancelPortableBooking,
   getPortableBookings,
   getPortableMaintenanceHistory,
@@ -94,9 +106,20 @@ type AppView = "grid" | "dashboard" | "leaderboard" | "admin";
 type RouteMode = "app" | "verify" | "cancel";
 
 const USER_DEFAULT_VIEW: AppView = "dashboard";
+const TERMS_ACCEPTANCE_KEY = "smartroom_terms_accepted";
 const VERIFICATION_WINDOW_BEFORE_MS = 15 * 60 * 1000;
 const VERIFICATION_WINDOW_AFTER_MS = 15 * 60 * 1000;
 const APP_VERSION = __SMARTROOM_VERSION__;
+
+const markFirestoreCollectionSeen = (key: string) => {
+  try {
+    const seen = localStorage.getItem(key) === "true";
+    localStorage.setItem(key, "true");
+    return seen;
+  } catch {
+    return true;
+  }
+};
 
 const toBookingDate = (value: unknown): Date | null => {
   if (value instanceof Date)
@@ -108,6 +131,14 @@ const toBookingDate = (value: unknown): Date | null => {
   const date = new Date(String(value));
   return Number.isNaN(date.getTime()) ? null : date;
 };
+
+const serializeBookingFields = (booking: Record<string, unknown>) => Object.fromEntries(
+  Object.entries(booking).map(([field, value]) => [field, value instanceof Date ? value.toISOString() : value]),
+);
+
+const isFullBookingHour = (value: unknown): value is Date =>
+  value instanceof Date && !Number.isNaN(value.getTime()) &&
+  value.getMinutes() === 0 && value.getSeconds() === 0 && value.getMilliseconds() === 0;
 
 const isBookingConflictError = (error: unknown) => {
   if (error instanceof Error && error.message === "booking-conflict")
@@ -144,19 +175,12 @@ const getRouteMode = (path?: string): RouteMode => {
 const isYageoEmail = (email?: string) =>
   /^[^\s@]+@yageo\.com$/i.test((email || "").trim());
 
-const formatBookingTime = (date: Date, language: "th" | "en") =>
-  date.toLocaleTimeString(language === "th" ? "th-TH" : "en-GB", {
+const formatBookingTime = (date: Date, language: Language) =>
+  date.toLocaleTimeString(language === "en" ? "en-GB" : localeOf(language), {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
   });
-
-const formatBookingDateLabel = (date: Date) => {
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  const year = date.getFullYear();
-  return `${month}/${day}/${year}`;
-};
 
 const isFutureBookingDate = (date: Date) => {
   const bookingDay = new Date(date);
@@ -168,7 +192,7 @@ const isFutureBookingDate = (date: Date) => {
 
 const getBookingConfirmationMessage = (
   startTime: Date,
-  language: "th" | "en",
+  language: Language,
   _emailStatus?: "queued" | "sent",
 ) => {
   const now = new Date();
@@ -178,7 +202,23 @@ const getBookingConfirmationMessage = (
   const reminderTime = new Date(startTime.getTime() - REMINDER_THRESHOLD_MS);
   const reminderTimeLabel = formatBookingTime(reminderTime, language);
   const includeDate = isFutureBookingDate(startTime);
-  const dateLabel = formatBookingDateLabel(startTime);
+  const dateLabel = formatDate(startTime, language);
+
+  if (language !== "en" && language !== "th") {
+    if (!isEarlyBooking) {
+      return uiText(language, "", "",
+        "会議室の予約が確定しました。予約した時間にそのままご利用いただけます。",
+        "會議室預約已確認。請於預約時間直接使用會議室。",
+        "会议室预订已确认。请在预订时间直接使用会议室。",
+      );
+    }
+    const reminder = includeDate ? `${dateLabel} ${reminderTimeLabel}` : reminderTimeLabel;
+    return uiText(language, "", "",
+      `会議室の予約が確定しました。開始15分前の${reminder}にリマインダーメールを送信します。追加の確認は不要です。`,
+      `會議室預約已確認。系統將於開始前 15 分鐘（${reminder}）寄送提醒郵件，無須再次確認。`,
+      `会议室预订已确认。系统将在开始前 15 分钟（${reminder}）发送提醒邮件，无需再次确认。`,
+    );
+  }
 
   if (language === "th") {
     const bookingMessage = "บันทึกและยืนยันการจองห้องประชุมเรียบร้อยแล้ว!";
@@ -266,12 +306,20 @@ const BookingConfirmationModal: React.FC<BookingConfirmationModalProps> = ({
   );
 };
 
-const getStoredLanguage = (): "th" | "en" => {
+const getStoredLanguage = (): Language => {
   try {
     const saved = localStorage.getItem("smartroom_lang");
-    return saved === "th" || saved === "en" ? saved : "th";
+    return isLanguage(saved) ? saved : "th";
   } catch (e) {
     return "th";
+  }
+};
+
+const getStoredTermsAcceptance = (): true | null => {
+  try {
+    return localStorage.getItem(TERMS_ACCEPTANCE_KEY) === "true" ? true : null;
+  } catch {
+    return null;
   }
 };
 
@@ -336,16 +384,10 @@ const getFirebaseErrorDetails = (error: unknown) => {
 
 const SmartRoomApplication: React.FC = () => {
   // --- LANGUAGE STATE ---
-  const [language, setLanguage] = useState<"th" | "en">(() => {
-    try {
-      const saved = localStorage.getItem("smartroom_lang");
-      return saved === "th" || saved === "en" ? saved : "th"; // Default to Thai search as requested by user's target audience
-    } catch (e) {
-      return "th";
-    }
-  });
+  const [language, setLanguage] = useState<Language>(getStoredLanguage);
 
   useEffect(() => {
+    document.documentElement.lang = language;
     try {
       localStorage.setItem("smartroom_lang", language);
     } catch (e) {
@@ -408,19 +450,13 @@ const SmartRoomApplication: React.FC = () => {
       throw new Error("invalid-booking");
     }
 
-    const serializedBooking = Object.fromEntries(
-      Object.entries(booking).map(([field, value]) => [
-        field,
-        value instanceof Date ? value.toISOString() : value,
-      ]),
-    );
     await httpsCallable(
       functions,
       "saveBookingWithConcurrency",
     )({
       operation: "create",
       bookingId,
-      booking: serializedBooking,
+      booking: serializeBookingFields(booking),
     });
   };
 
@@ -428,19 +464,13 @@ const SmartRoomApplication: React.FC = () => {
     id: string,
     updatedFields: Partial<Booking>,
   ) => {
-    const serializedFields = Object.fromEntries(
-      Object.entries(updatedFields).map(([field, value]) => [
-        field,
-        value instanceof Date ? value.toISOString() : value,
-      ]),
-    );
     await httpsCallable(
       functions,
       "saveBookingWithConcurrency",
     )({
       operation: "update",
       bookingId: id,
-      booking: serializedFields,
+      booking: serializeBookingFields(updatedFields),
     });
   };
 
@@ -471,9 +501,9 @@ const SmartRoomApplication: React.FC = () => {
     mascotId: MascotId | null,
   ) => {
     const normalizedEmail = normalizeMascotEmail(email);
-    if (!normalizedEmail) throw new Error("Enter a valid YAGEO email address.");
+    if (!normalizedEmail) throw new Error(uiText(language, "Enter a valid YAGEO email address.", "กรุณากรอกอีเมล YAGEO ที่ถูกต้อง", "有効なYAGEOのメールアドレスを入力してください。", "請輸入有效的 YAGEO 電子郵件地址。", "请输入有效的 YAGEO 电子邮箱地址。"));
     if (!isPortableMailApiEnabled())
-      throw new Error("Mascot assignments require the portable API.");
+      throw new Error(uiText(language, "Mascot assignments require the portable API.", "การกำหนดมาสคอตต้องใช้ Portable API", "マスコットの割り当てにはPortable APIが必要です。", "指派吉祥物需要 Portable API。", "分配吉祥物需要 Portable API。"));
     await runPortableAdminTool("save_email_mascot_assignment", {
       email: normalizedEmail,
       mascotId,
@@ -556,7 +586,16 @@ const SmartRoomApplication: React.FC = () => {
     }
     setCurrentView(view);
   };
-  const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const [roomsStatus, setRoomsStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [bookingsStatus, setBookingsStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [dashboardDataAttempt, setDashboardDataAttempt] = useState(0);
+  const hasDashboardLoadError = roomsStatus === "error" || bookingsStatus === "error";
+  const isInitialLoading = roomsStatus === "loading" || bookingsStatus === "loading";
+  const retryDashboardLoad = () => {
+    setRoomsStatus("loading");
+    setBookingsStatus("loading");
+    setDashboardDataAttempt(attempt => attempt + 1);
+  };
   const [selectedRoomId, setSelectedRoomId] = useState<string>("ALL");
   const [filterType, setFilterType] = useState<string>("All");
   const [preselectedDate, setPreselectedDate] = useState<string | undefined>(
@@ -618,9 +657,16 @@ const SmartRoomApplication: React.FC = () => {
     }
   }, [adminUser]);
 
-  const [termsAccepted, setTermsAccepted] = useState<boolean | null>(null);
+  const [termsAccepted, setTermsAccepted] = useState<boolean | null>(getStoredTermsAcceptance);
   const [isUserGuideOpen, setIsUserGuideOpen] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [isSidebarManuallyCollapsed, setIsSidebarManuallyCollapsed] = useState(false);
+  const [isTimelineBookingPanelOpen, setIsTimelineBookingPanelOpen] = useState(false);
+  const [bookingSidebarOverride, setBookingSidebarOverride] = useState<boolean | null>(null);
+  const handleTimelineBookingPanelChange = React.useCallback((isOpen: boolean) => {
+    setIsTimelineBookingPanelOpen(isOpen);
+    setBookingSidebarOverride(null);
+  }, []);
   const [isAdminLoginModalOpen, setIsAdminLoginModalOpen] = useState(false);
 
   const [confirmModal, setConfirmModal] = useState<{
@@ -649,10 +695,19 @@ const SmartRoomApplication: React.FC = () => {
   const showBookingConfirmationModal = (
     startTime: Date,
     emailStatus?: "queued" | "sent",
+    rangeCount = 1,
   ) => {
     setBookingConfirmationModal({
       isOpen: true,
-      message: getBookingConfirmationMessage(startTime, language, emailStatus),
+      message: rangeCount === 1
+        ? getBookingConfirmationMessage(startTime, language, emailStatus)
+        : uiText(language,
+          `All ${rangeCount} time ranges are confirmed. Reminder emails will be sent separately for eligible ranges.`,
+          `ยืนยันการจองทั้ง ${rangeCount} ช่วงเวลาแล้ว ระบบจะส่งอีเมลแจ้งเตือนแยกตามช่วงเวลาที่เข้าเงื่อนไข`,
+          `${rangeCount}件の時間枠の予約が確定しました。対象の時間枠ごとにリマインダーメールを送信します。`,
+          `已確認全部 ${rangeCount} 個時段。符合條件的時段將分別收到提醒郵件。`,
+          `已确认全部 ${rangeCount} 个时段。符合条件的时段将分别收到提醒邮件。`,
+        ),
     });
   };
 
@@ -690,58 +745,63 @@ const SmartRoomApplication: React.FC = () => {
 
   // --- FIRESTORE SUBSCRIPTIONS & SEEDING ---
 
-  // Verify Firestore connection on mount
+  // Bound the initial wait, including Firestore auth and network stalls.
   useEffect(() => {
-    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
-      if (!user) {
-        signInAnonymously(auth)
-          .then(() => {
-            console.log("Automatically signed in anonymously on mount");
-          })
-          .catch((err) => {
-            console.error("Failed to sign in anonymously on mount:", err);
-          });
-      } else {
-        console.log("Firebase Auth user session active:", user.uid);
-      }
-    });
+    const timeout = window.setTimeout(() => {
+      setRoomsStatus(status => status === "loading" ? "error" : status);
+      setBookingsStatus(status => status === "loading" ? "error" : status);
+    }, 12_000);
+    return () => window.clearTimeout(timeout);
+  }, [dashboardDataAttempt]);
 
-    testFirestoreConnection();
-
-    return () => unsubscribeAuth();
-  }, []);
+  useEffect(() => {
+    if (!isPortableMailApiEnabled()) {
+      // Firestore schedule reads are public. Start auth for actions in parallel.
+      void ensureFirebaseUser().catch(error => {
+        console.warn("Firebase anonymous sign-in unavailable:", error);
+      });
+    }
+  }, [dashboardDataAttempt]);
 
   // 1. Subscribe to Rooms
   useEffect(() => {
+    const handleError = (error: unknown) => {
+      console.warn("Dashboard room load failed:", error);
+      setRoomsStatus("error");
+    };
     if (isPortableMailApiEnabled()) {
-      let cancelled = false;
+      const controller = new AbortController();
+      let inFlight = false;
       const loadRooms = async () => {
+        if (inFlight) return;
+        inFlight = true;
         try {
-          const { rooms: sqlRooms } = await getPortableRooms();
-          if (!cancelled) {
+          const { rooms: sqlRooms } = await getPortableRooms(controller.signal);
+          if (!controller.signal.aborted) {
             setRooms(sqlRooms as Room[]);
-            setIsInitialLoading(false);
+            setRoomsStatus("ready");
           }
         } catch (cause) {
-          console.error("SQL room load failed:", cause);
-          if (!cancelled) {
-            setRooms([]);
-            setIsInitialLoading(false);
-          }
+          if (!controller.signal.aborted) handleError(cause);
+        } finally {
+          inFlight = false;
         }
       };
       void loadRooms();
       const interval = window.setInterval(() => void loadRooms(), 60_000);
       return () => {
-        cancelled = true;
+        controller.abort();
         window.clearInterval(interval);
       };
     }
-    const unsubscribe = onSnapshot(
+    return onSnapshot(
       collection(db, "rooms"),
+      { includeMetadataChanges: true },
       (snapshot) => {
+        if (snapshot.metadata.fromCache) return;
+        const hasSeeded = markFirestoreCollectionSeen("smartroom_rooms_seeded");
         if (snapshot.empty) {
-          const hasSeeded = localStorage.getItem("smartroom_rooms_seeded");
+          setRooms([]);
           if (!hasSeeded) {
             console.log("Rooms collection is empty, seeding defaults...");
             AVAILABLE_ROOMS.forEach(async (room) => {
@@ -751,37 +811,19 @@ const SmartRoomApplication: React.FC = () => {
                 console.error("Failed to seed room to Firestore", room.id, e);
               }
             });
-            localStorage.setItem("smartroom_rooms_seeded", "true");
-          } else {
-            setRooms([]);
           }
-          setIsInitialLoading(false);
         } else {
-          localStorage.setItem("smartroom_rooms_seeded", "true");
           const loadedRooms: Room[] = [];
           snapshot.forEach((docSnap) => {
             loadedRooms.push(docSnap.data() as Room);
           });
           setRooms(loadedRooms);
-          setIsInitialLoading(false);
         }
+        setRoomsStatus("ready");
       },
-      (error) => {
-        // Firestore rules may not be deployed yet — fall back to local constants
-        const errMsg = error instanceof Error ? error.message : String(error);
-        console.warn(
-          "Firestore rooms subscription failed (falling back to local data):",
-          errMsg,
-        );
-        if (rooms.length === 0) {
-          setRooms(AVAILABLE_ROOMS);
-        }
-        setIsInitialLoading(false);
-      },
+      handleError,
     );
-
-    return () => unsubscribe();
-  }, []);
+  }, [dashboardDataAttempt]);
 
   // 1.5 Subscribe to room maintenance history
   useEffect(() => {
@@ -811,7 +853,11 @@ const SmartRoomApplication: React.FC = () => {
         window.clearInterval(interval);
       };
     }
-    const unsubscribe = onSnapshot(
+    const handleError = (error: unknown) => {
+      console.warn("Firestore maintenance history subscription failed:", error);
+      setMaintenanceHistory([]);
+    };
+    return onSnapshot(
       collection(db, "roomMaintenanceHistory"),
       (snapshot) => {
         const loadedRecords: RoomMaintenanceRecord[] = [];
@@ -823,27 +869,25 @@ const SmartRoomApplication: React.FC = () => {
         });
         setMaintenanceHistory(loadedRecords);
       },
-      (error) => {
-        const errMsg = error instanceof Error ? error.message : String(error);
-        console.warn(
-          "Firestore maintenance history subscription failed:",
-          errMsg,
-        );
-        setMaintenanceHistory([]);
-      },
+      handleError,
     );
-
-    return () => unsubscribe();
-  }, []);
+  }, [dashboardDataAttempt]);
 
   // 2. Subscribe to Bookings (optimized to last 30 days to optimize client-side sync)
   useEffect(() => {
+    const handleError = (error: unknown) => {
+      console.warn("Dashboard booking load failed:", error);
+      setBookingsStatus("error");
+    };
     if (isPortableMailApiEnabled()) {
-      let cancelled = false;
+      const controller = new AbortController();
+      let inFlight = false;
       const loadBookings = async () => {
+        if (inFlight) return;
+        inFlight = true;
         try {
-          const { bookings: sqlBookings } = await getPortableBookings();
-          if (cancelled) return;
+          const { bookings: sqlBookings } = await getPortableBookings(controller.signal);
+          if (controller.signal.aborted) return;
           const loadedBookings = sqlBookings
             .filter(
               (booking) =>
@@ -892,29 +936,29 @@ const SmartRoomApplication: React.FC = () => {
                 }) as Booking,
             );
           setBookings(loadedBookings);
-          setIsInitialLoading(false);
+          setBookingsStatus("ready");
         } catch (cause) {
-          console.error("SQL booking load failed:", cause);
-          if (!cancelled) {
-            setBookings([]);
-            setIsInitialLoading(false);
-          }
+          if (!controller.signal.aborted) handleError(cause);
+        } finally {
+          inFlight = false;
         }
       };
       void loadBookings();
       const interval = window.setInterval(() => void loadBookings(), 30_000);
       return () => {
-        cancelled = true;
+        controller.abort();
         window.clearInterval(interval);
       };
     }
     const bookingsQuery = collection(db, "bookings");
 
-    const unsubscribe = onSnapshot(
+    return onSnapshot(
       bookingsQuery,
+      { includeMetadataChanges: true },
       (snapshot) => {
+        if (snapshot.metadata.fromCache) return;
+        const hasSeeded = markFirestoreCollectionSeen("smartroom_bookings_seeded");
         if (snapshot.empty) {
-          const hasSeeded = localStorage.getItem("smartroom_bookings_seeded");
           const isLocal =
             window.location.hostname === "localhost" ||
             window.location.hostname === "127.0.0.1";
@@ -935,10 +979,8 @@ const SmartRoomApplication: React.FC = () => {
               }
             });
           }
-          localStorage.setItem("smartroom_bookings_seeded", "true");
           setBookings([]);
         } else {
-          localStorage.setItem("smartroom_bookings_seeded", "true");
           const loadedBookings: Booking[] = [];
           snapshot.forEach((docSnap) => {
             // Skip any bookings that admin has locally deleted this session
@@ -1000,45 +1042,12 @@ const SmartRoomApplication: React.FC = () => {
             } as Booking);
           });
           setBookings(loadedBookings);
-          setIsInitialLoading(false);
         }
+        setBookingsStatus("ready");
       },
-      (error) => {
-        // Firestore rules may not be deployed yet — fall back to seeded local bookings
-        const errMsg = error instanceof Error ? error.message : String(error);
-        console.warn(
-          "Firestore bookings subscription failed (falling back to local data):",
-          errMsg,
-        );
-        if (bookings.length === 0) {
-          const fallbackBookings: Booking[] = INITIAL_BOOKINGS_MOCK.map(
-            (b) =>
-              ({
-                ...b,
-                startTime: b.startTime ? new Date(b.startTime) : new Date(),
-                endTime: b.endTime ? new Date(b.endTime) : new Date(),
-                createdAt: parseFirestoreDate(b.createdAt),
-                actualStartTime: parseFirestoreDate(b.actualStartTime),
-                actualEndTime: parseFirestoreDate(b.actualEndTime),
-                verificationEmailScheduledAt: parseFirestoreDate(
-                  (b as any).verificationEmailScheduledAt,
-                ),
-                verificationWindowOpenedAt: parseFirestoreDate(
-                  (b as any).verificationWindowOpenedAt,
-                ),
-                verificationWindowClosedAt: parseFirestoreDate(
-                  (b as any).verificationWindowClosedAt,
-                ),
-              }) as Booking,
-          );
-          setBookings(fallbackBookings);
-        }
-        setIsInitialLoading(false);
-      },
+      handleError,
     );
-
-    return () => unsubscribe();
-  }, []);
+  }, [dashboardDataAttempt]);
 
   // 3. Archive and remove bookings that are not checked in within 15 minutes of scheduled start time.
   useEffect(() => {
@@ -1180,6 +1189,11 @@ const SmartRoomApplication: React.FC = () => {
   };
 
   const handleAcceptTerms = () => {
+    try {
+      localStorage.setItem(TERMS_ACCEPTANCE_KEY, "true");
+    } catch (e) {
+      console.error(e);
+    }
     setTermsAccepted(true);
   };
 
@@ -1189,11 +1203,10 @@ const SmartRoomApplication: React.FC = () => {
 
   const handleAdminLogoutToUserEntry = () => {
     setAdminUser(null);
-    setTermsAccepted(null);
+    setTermsAccepted(getStoredTermsAcceptance());
     setIsAdminLoginModalOpen(false);
     try {
       localStorage.removeItem("smartroom_admin_user");
-      localStorage.removeItem("smartroom_terms_accepted");
     } catch (e) {
       console.error(e);
     }
@@ -1219,18 +1232,32 @@ const SmartRoomApplication: React.FC = () => {
 
   const handleRequestBookingCancellation = (booking: Booking) => {
     const isEarlyRelease = Date.now() > booking.startTime.getTime();
-    const actionText = isEarlyRelease ? "End early" : "Cancel booking";
+    const actionText = isEarlyRelease ? uiText(language, "End early", "คืนเวลาที่เหลือ", "早めに終了", "提前結束", "提前结束") : uiText(language, "Cancel booking", "ยกเลิกการจอง", "予約をキャンセル", "取消預約", "取消预订");
+    const recipient = booking.email || uiText(language, "the booking owner", "ผู้จอง", "予約者", "預約人", "预订人");
+    const bookingDate = formatDate(booking.startTime, language);
     const message = isEarlyRelease
-      ? `End “${booking.title}” now and release the remaining room time? A cancellation update will be sent to ${booking.email || "the booking owner"} by email and Microsoft Teams.`
-      : `Cancel “${booking.title}” on ${formatBookingDateLabel(booking.startTime)}? The room will be released, and an update will be sent to ${booking.email || "the booking owner"} by email and Microsoft Teams.`;
+      ? uiText(language,
+        `End “${booking.title}” now and release the remaining room time? A cancellation update will be sent to ${recipient} by email and Microsoft Teams.`,
+        `สิ้นสุด “${booking.title}” ตอนนี้และคืนเวลาที่เหลือหรือไม่ ระบบจะแจ้ง ${recipient} ทางอีเมลและ Microsoft Teams`,
+        `「${booking.title}」を今すぐ終了して残りの時間枠を解放しますか？${recipient}にメールとMicrosoft Teamsで通知します。`,
+        `要立即結束「${booking.title}」並釋出剩餘時段嗎？系統將透過電子郵件及 Microsoft Teams 通知 ${recipient}。`,
+        `要立即结束“${booking.title}”并释放剩余时段吗？系统将通过电子邮件和 Microsoft Teams 通知 ${recipient}。`,
+      )
+      : uiText(language,
+        `Cancel “${booking.title}” on ${bookingDate}? The room will be released, and an update will be sent to ${recipient} by email and Microsoft Teams.`,
+        `ยกเลิก “${booking.title}” วันที่ ${bookingDate} หรือไม่ ระบบจะคืนเวลาห้องและแจ้ง ${recipient} ทางอีเมลและ Microsoft Teams`,
+        `${bookingDate}の「${booking.title}」をキャンセルしますか？時間枠を解放し、${recipient}にメールとMicrosoft Teamsで通知します。`,
+        `要取消 ${bookingDate} 的「${booking.title}」嗎？系統將釋出會議室並透過電子郵件及 Microsoft Teams 通知 ${recipient}。`,
+        `要取消 ${bookingDate} 的“${booking.title}”吗？系统将释放会议室并通过电子邮件和 Microsoft Teams 通知 ${recipient}。`,
+      );
 
     setConfirmModal({
       isOpen: true,
-      title: isEarlyRelease ? "End this booking early?" : "Cancel this booking?",
+      title: isEarlyRelease ? uiText(language, "End this booking early?", "ต้องการคืนเวลาจองที่เหลือหรือไม่", "予約を早めに終了しますか？", "確定提前結束此預約嗎？", "确定提前结束此预订吗？") : uiText(language, "Cancel this booking?", "ต้องการยกเลิกการจองนี้หรือไม่", "この予約をキャンセルしますか？", "確定取消此預約嗎？", "确定取消此预订吗？"),
       message,
       isDanger: true,
       confirmText: actionText,
-      cancelText: "Keep booking",
+      cancelText: uiText(language, "Keep booking", "เก็บการจองไว้", "予約を維持", "保留預約", "保留预订"),
       onConfirm: async () => {
         setConfirmModal((previous) => ({ ...previous, isOpen: false }));
         try {
@@ -1244,16 +1271,23 @@ const SmartRoomApplication: React.FC = () => {
           }));
 
           const completedMessage = result.action === "ended-early"
-            ? "Booking ended early and the remaining room time was released."
-            : "Booking cancelled and the room time was released.";
+            ? uiText(language, "Booking ended early and the remaining room time was released.", "สิ้นสุดการจองและคืนเวลาที่เหลือแล้ว", "予約を早めに終了し、残りの時間枠を解放しました。", "已提前結束預約並釋出剩餘時段。", "已提前结束预订并释放剩余时段。")
+            : uiText(language, "Booking cancelled and the room time was released.", "ยกเลิกการจองและคืนเวลาจองแล้ว", "予約をキャンセルし、時間枠を解放しました。", "已取消預約並釋出時段。", "已取消预订并释放时段。");
           if (result.notificationStatus === "sent") {
-            showNotification(`${completedMessage} Email and Teams notice sent to ${booking.email}.`, "success");
+            const sent = uiText(language,
+              `Email and Teams notice sent to ${recipient}.`,
+              `ส่งการแจ้งเตือนทางอีเมลและ Teams ให้ ${recipient} แล้ว`,
+              `${recipient}にメールとTeamsで通知しました。`,
+              `已透過電子郵件及 Teams 通知 ${recipient}。`,
+              `已通过电子邮件和 Teams 通知 ${recipient}。`,
+            );
+            showNotification(`${completedMessage} ${sent}`, "success");
           } else {
-            showNotification(`${completedMessage} ${result.notificationError || "The email and Teams notice could not be sent."}`, "error");
+            showNotification(`${completedMessage} ${result.notificationError || uiText(language, "The email and Teams notice could not be sent.", "ไม่สามารถส่งการแจ้งเตือนทางอีเมลและ Teams ได้", "メールとTeamsの通知を送信できませんでした。", "無法傳送電子郵件和 Teams 通知。", "无法发送电子邮件和 Teams 通知。")}`, "error");
           }
         } catch (cause) {
           const details = getFirebaseErrorDetails(cause);
-          showNotification(`Booking cancellation failed: ${details.message}`, "error");
+          showNotification(`${uiText(language, "Booking cancellation failed: ", "ยกเลิกการจองไม่สำเร็จ: ", "予約をキャンセルできませんでした：", "取消預約失敗：", "取消预订失败：")}${details.message}`, "error");
         }
       },
     });
@@ -1262,10 +1296,10 @@ const SmartRoomApplication: React.FC = () => {
   const handleDeleteBooking = async (id: string) => {
     setConfirmModal({
       isOpen: true,
-      title: "Confirm Delete Booking",
+      title: uiText(language, "Confirm Delete Booking", "ยืนยันการลบการจอง", "予約の削除を確認", "確認刪除預約", "确认删除预订"),
       message: t.confirmDeleteBooking,
       isDanger: true,
-      confirmText: "Delete",
+      confirmText: uiText(language, "Delete", "ลบ", "削除", "刪除", "删除"),
       cancelText: "Cancel",
       onConfirm: async () => {
         setConfirmModal((prev) => ({ ...prev, isOpen: false }));
@@ -1286,7 +1320,7 @@ const SmartRoomApplication: React.FC = () => {
           }
           deletedBookingIdsRef.current.add(id);
           setBookings((prev) => prev.filter((b) => b.id !== id));
-          showNotification("Booking successfully deleted", "success");
+          showNotification(uiText(language, "Booking successfully deleted", "ลบการจองเรียบร้อย", "予約を削除しました", "已刪除預約", "已删除预订"), "success");
         } catch (e) {
           const err = getFirebaseErrorDetails(e);
           if (
@@ -1295,7 +1329,7 @@ const SmartRoomApplication: React.FC = () => {
           ) {
             deletedBookingIdsRef.current.add(id);
             setBookings((prev) => prev.filter((b) => b.id !== id));
-            showNotification("Booking successfully deleted", "success");
+            showNotification(uiText(language, "Booking successfully deleted", "ลบการจองเรียบร้อย", "予約を削除しました", "已刪除預約", "已删除预订"), "success");
             return;
           }
           console.error("Delete failed", {
@@ -1306,7 +1340,7 @@ const SmartRoomApplication: React.FC = () => {
             message: err.message,
             details: err.details,
           });
-          showNotification(`Booking delete failed: ${err.message}`, "error");
+          showNotification(`${uiText(language, "Booking delete failed: ", "ลบการจองไม่สำเร็จ: ", "予約を削除できませんでした：", "刪除預約失敗：", "删除预订失败：")}${err.message}`, "error");
           try {
             handleFirestoreError(e, OperationType.DELETE, `bookings/${id}`);
           } catch (loggingError) {}
@@ -1326,9 +1360,7 @@ const SmartRoomApplication: React.FC = () => {
         ),
       );
       showNotification(
-        language === "th"
-          ? "แก้ไขข้อมูลการจองสำเร็จแล้ว"
-          : "Booking successfully updated",
+        uiText(language, "Booking successfully updated", "แก้ไขข้อมูลการจองสำเร็จแล้ว", "予約を更新しました", "已更新預約", "已更新预订"),
         "success",
       );
       return true;
@@ -1336,17 +1368,13 @@ const SmartRoomApplication: React.FC = () => {
       console.error("Failed to update booking:", e);
       if (isBookingConflictError(e)) {
         showNotification(
-          language === "th"
-            ? "ช่วงเวลานี้มีการจองห้องแล้ว"
-            : "This room is already booked for the selected time.",
+          uiText(language, "This room is already booked for the selected time.", "ช่วงเวลานี้มีการจองห้องแล้ว", "選択した時間はすでに予約されています。", "此會議室在所選時段已有預約。", "此会议室在所选时段已有预订。"),
           "error",
         );
         return false;
       }
       showNotification(
-        language === "th"
-          ? `แก้ไขข้อมูลไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}`
-          : `Update failed: ${e instanceof Error ? e.message : String(e)}`,
+        uiText(language, `Update failed: ${e instanceof Error ? e.message : String(e)}`, `แก้ไขข้อมูลไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}`, `更新できませんでした：${e instanceof Error ? e.message : String(e)}`, `更新失敗：${e instanceof Error ? e.message : String(e)}`, `更新失败：${e instanceof Error ? e.message : String(e)}`),
         "error",
       );
       try {
@@ -1362,17 +1390,13 @@ const SmartRoomApplication: React.FC = () => {
         status: BookingStatus.CONFIRMED,
       });
       showNotification(
-        language === "th"
-          ? "อนุมัติการจองเรียบร้อยแล้ว"
-          : "Booking approved successfully",
+        uiText(language, "Booking approved successfully", "อนุมัติการจองเรียบร้อยแล้ว", "予約を承認しました", "已核准預約", "已批准预订"),
         "success",
       );
     } catch (e) {
       console.error("Failed to approve booking:", e);
       showNotification(
-        language === "th"
-          ? `อนุมัติไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}`
-          : `Approval failed: ${e instanceof Error ? e.message : String(e)}`,
+        uiText(language, `Approval failed: ${e instanceof Error ? e.message : String(e)}`, `อนุมัติไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}`, `承認できませんでした：${e instanceof Error ? e.message : String(e)}`, `核准失敗：${e instanceof Error ? e.message : String(e)}`, `批准失败：${e instanceof Error ? e.message : String(e)}`),
         "error",
       );
       try {
@@ -1423,17 +1447,13 @@ const SmartRoomApplication: React.FC = () => {
         ),
       );
       showNotification(
-        language === "th"
-          ? "ยืนยันการใช้งานห้องเรียบร้อยแล้ว"
-          : "Booking verified successfully",
+        uiText(language, "Booking verified successfully", "ยืนยันการใช้งานห้องเรียบร้อยแล้ว", "利用を確認しました", "已確認使用會議室", "已确认使用会议室"),
         "success",
       );
     } catch (e) {
       console.error("Failed to verify booking:", e);
       showNotification(
-        language === "th"
-          ? `ยืนยันไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}`
-          : `Verification failed: ${e instanceof Error ? e.message : String(e)}`,
+        uiText(language, `Verification failed: ${e instanceof Error ? e.message : String(e)}`, `ยืนยันไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}`, `確認に失敗しました：${e instanceof Error ? e.message : String(e)}`, `確認失敗：${e instanceof Error ? e.message : String(e)}`, `确认失败：${e instanceof Error ? e.message : String(e)}`),
         "error",
       );
     }
@@ -1442,11 +1462,11 @@ const SmartRoomApplication: React.FC = () => {
   const handleRejectBooking = async (id: string) => {
     setConfirmModal({
       isOpen: true,
-      title: language === "th" ? "ปฏิเสธคำขอการจอง" : "Reject Booking Request",
+      title: uiText(language, "Reject Booking Request", "ปฏิเสธคำขอการจอง", "予約申請を却下", "拒絕預約申請", "拒绝预订申请"),
       message: t.confirmRejectBooking,
       isDanger: true,
-      confirmText: language === "th" ? "ปฏิเสธ" : "Reject",
-      cancelText: language === "th" ? "ยกเลิก" : "Cancel",
+      confirmText: uiText(language, "Reject", "ปฏิเสธ", "却下", "拒絕", "拒绝"),
+      cancelText: uiText(language, "Cancel", "ยกเลิก", "キャンセル", "取消", "取消"),
       onConfirm: async () => {
         try {
           if (isPortableMailApiEnabled()) {
@@ -1480,17 +1500,13 @@ const SmartRoomApplication: React.FC = () => {
             ),
           );
           showNotification(
-            language === "th"
-              ? "ปฏิเสธการจองสำเร็จ"
-              : "Booking rejected successfully",
+            uiText(language, "Booking rejected successfully", "ปฏิเสธการจองสำเร็จ", "予約を却下しました", "已拒絕預約", "已拒绝预订"),
             "success",
           );
         } catch (e) {
           console.error("Failed to reject booking:", e);
           showNotification(
-            language === "th"
-              ? `การปฏิเสธไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}`
-              : `Rejection failed: ${e instanceof Error ? e.message : String(e)}`,
+            uiText(language, `Rejection failed: ${e instanceof Error ? e.message : String(e)}`, `การปฏิเสธไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}`, `却下できませんでした：${e instanceof Error ? e.message : String(e)}`, `拒絕失敗：${e instanceof Error ? e.message : String(e)}`, `拒绝失败：${e instanceof Error ? e.message : String(e)}`),
             "error",
           );
           try {
@@ -1591,9 +1607,7 @@ const SmartRoomApplication: React.FC = () => {
   const getAdminSessionPayload = () => {
     if (!adminUser) {
       throw new Error(
-        language === "th"
-          ? "กรุณาเข้าสู่ระบบแอดมินอีกครั้ง"
-          : "Please sign in as Admin again.",
+        uiText(language, "Please sign in as Admin again.", "กรุณาเข้าสู่ระบบแอดมินอีกครั้ง", "管理者として再度ログインしてください。", "請重新登入管理員帳號。", "请重新登录管理员账号。"),
       );
     }
 
@@ -1683,10 +1697,10 @@ const SmartRoomApplication: React.FC = () => {
   const handleDeleteRoom = async (id: string) => {
     setConfirmModal({
       isOpen: true,
-      title: "Confirm Delete Room",
+      title: uiText(language, "Confirm Delete Room", "ยืนยันการลบห้อง", "会議室の削除を確認", "確認刪除會議室", "确认删除会议室"),
       message: t.confirmDeleteRoom,
       isDanger: true,
-      confirmText: "Delete Room",
+      confirmText: uiText(language, "Delete Room", "ลบห้อง", "会議室を削除", "刪除會議室", "删除会议室"),
       cancelText: "Cancel",
       onConfirm: async () => {
         const room = rooms.find((item) => item.id === id);
@@ -1701,7 +1715,7 @@ const SmartRoomApplication: React.FC = () => {
             prev.filter((booking) => booking.roomId !== id),
           );
           showNotification(
-            `Room ${room?.name || id} deleted successfully`,
+            uiText(language, `Room ${room?.name || id} deleted successfully`, `ลบห้อง ${room?.name || id} เรียบร้อย`, `会議室「${room?.name || id}」を削除しました`, `已刪除會議室「${room?.name || id}」`, `已删除会议室“${room?.name || id}”`),
             "success",
           );
         } catch (e) {
@@ -1715,7 +1729,7 @@ const SmartRoomApplication: React.FC = () => {
             message: err.message,
             details: err.details,
           });
-          showNotification(`Room delete failed: ${err.message}`, "error");
+          showNotification(`${uiText(language, "Room delete failed: ", "ลบห้องไม่สำเร็จ: ", "会議室を削除できませんでした：", "刪除會議室失敗：", "删除会议室失败：")}${err.message}`, "error");
           try {
             handleFirestoreError(e, OperationType.DELETE, `rooms/${id}`);
           } catch (loggingError) {}
@@ -1760,7 +1774,7 @@ const SmartRoomApplication: React.FC = () => {
           .data as { exists?: boolean });
 
     if (!data.exists) {
-      throw new Error("No active YAGEO mailbox matched this email address.");
+      throw new Error(uiText(language, "No active YAGEO mailbox matched this email address.", "ไม่พบอีเมล YAGEO ที่เปิดใช้งานตรงกับที่อยู่นี้", "一致する有効なYAGEOメールボックスがありません。", "找不到符合此位址的有效 YAGEO 信箱。", "找不到与此地址匹配的有效 YAGEO 邮箱。"));
     }
   };
 
@@ -1786,9 +1800,7 @@ const SmartRoomApplication: React.FC = () => {
     try {
       if (isPortableMailApiEnabled() && !portableNetworkReady) {
         showNotification(
-          language === "th"
-            ? "ระบบยังไม่ถูกตั้งค่า คุณจะไม่สามารถจองห้องได้ กรุณาอนุญาตการเข้าถึงเครือข่ายภายในก่อน"
-            : "The system is not configured. Please allow local network access before booking a room.",
+          uiText(language, "The system is not configured. Please allow local network access before booking a room.", "ระบบยังไม่ถูกตั้งค่า คุณจะไม่สามารถจองห้องได้ กรุณาอนุญาตการเข้าถึงเครือข่ายภายในก่อน", "予約するにはローカルネットワークへのアクセスを許可してください。", "請先允許存取區域網路，再預約會議室。", "请先允许访问本地网络，再预订会议室。"),
           "error",
         );
         return false;
@@ -1796,42 +1808,35 @@ const SmartRoomApplication: React.FC = () => {
       if (optionalData === undefined) {
         // Direct booking data passed from Dashboard inline booking form
         const bookingData = roomOrBookingData;
-        const hasValidBookingTimes =
-          bookingData.startTime instanceof Date &&
-          bookingData.endTime instanceof Date &&
-          !Number.isNaN(bookingData.startTime.getTime()) &&
-          !Number.isNaN(bookingData.endTime.getTime()) &&
-          bookingData.startTime.getMinutes() === 0 &&
-          bookingData.startTime.getSeconds() === 0 &&
-          bookingData.startTime.getMilliseconds() === 0 &&
-          bookingData.endTime.getMinutes() === 0 &&
-          bookingData.endTime.getSeconds() === 0 &&
-          bookingData.endTime.getMilliseconds() === 0;
+        const ranges: BookingTimeRange[] = Array.isArray(bookingData.ranges)
+          ? [...bookingData.ranges]
+          : [{ startTime: bookingData.startTime, endTime: bookingData.endTime }];
+        const hasValidBookingTimes = ranges.length > 0 &&
+          ranges.length <= BOOKING_END_HOUR - BOOKING_START_HOUR &&
+          ranges.every(range => range && isFullBookingHour(range.startTime) && isFullBookingHour(range.endTime));
 
         if (!hasValidBookingTimes) {
           showNotification(
-            language === "th"
-              ? "กรุณาเลือกเวลาเป็นรายชั่วโมงเต็มภายในช่วง 07:00 - 19:00"
-              : "Please choose full-hour booking times within 07:00 and 19:00.",
+            uiText(language, "Please choose full-hour booking times within 07:00 and 19:00.", "กรุณาเลือกเวลาเป็นรายชั่วโมงเต็มภายในช่วง 07:00 - 19:00", "07:00～19:00の範囲で、1時間単位の枠を選択してください。", "請在 07:00 至 19:00 間選擇整點時段。", "请在 07:00 至 19:00 之间选择整点时段。"),
             "error",
           );
           return false;
         }
 
-        const bookingDayStart = new Date(bookingData.startTime);
+        ranges.sort((a, b) => a.startTime.getTime() - b.startTime.getTime());
+        const bookingDayStart = new Date(ranges[0].startTime);
         bookingDayStart.setHours(BOOKING_START_HOUR, 0, 0, 0);
-        const bookingDayEnd = new Date(bookingData.startTime);
+        const bookingDayEnd = new Date(ranges[0].startTime);
         bookingDayEnd.setHours(BOOKING_END_HOUR, 0, 0, 0);
 
         if (
-          bookingData.startTime < bookingDayStart ||
-          bookingData.endTime > bookingDayEnd ||
-          bookingData.endTime <= bookingData.startTime
+          ranges.some(({ startTime, endTime }, index) =>
+            startTime < bookingDayStart || endTime > bookingDayEnd || endTime <= startTime ||
+            (index > 0 && startTime < ranges[index - 1].endTime)
+          )
         ) {
           showNotification(
-            language === "th"
-              ? "สามารถจองห้องได้เฉพาะเวลา 07:00 - 19:00 เท่านั้น"
-              : "Rooms can only be booked between 07:00 and 19:00.",
+            uiText(language, "Rooms can only be booked between 07:00 and 19:00.", "สามารถจองห้องได้เฉพาะเวลา 07:00 - 19:00 เท่านั้น", "予約できる時間は07:00～19:00です。", "僅能預約 07:00 至 19:00 的時段。", "仅可预订 07:00 至 19:00 的时段。"),
             "error",
           );
           return false;
@@ -1841,40 +1846,20 @@ const SmartRoomApplication: React.FC = () => {
           effectiveRooms.find((room) => room.id === bookingData.roomId) ||
           rooms.find((room) => room.id === bookingData.roomId);
         if (
-          hasClosedBookingSlot(
-            roomForBooking,
-            bookingData.startTime,
-            bookingData.endTime,
-          )
+          ranges.some(({ startTime, endTime }) => hasClosedBookingSlot(roomForBooking, startTime, endTime))
         ) {
           showNotification(
-            language === "th"
-              ? "ไม่สามารถจองช่วงเวลาที่ห้องปิดใช้งานชั่วคราวได้"
-              : "Cannot book during a temporary disabled period.",
+            uiText(language, "Cannot book during a temporary disabled period.", "ไม่สามารถจองช่วงเวลาที่ห้องปิดใช้งานชั่วคราวได้", "利用停止中の時間帯は予約できません。", "暫停使用期間無法預約。", "暂停使用期间无法预订。"),
             "error",
           );
           return false;
         }
 
-        const nowForVerification = new Date();
-        const REMINDER_THRESHOLD_MS = 15 * 60 * 1000;
-        const nowMs = Date.now();
-        const startTimeMs = bookingData.startTime.getTime();
-        const timeUntilStartMs = startTimeMs - nowMs;
-        const shouldScheduleReminder = timeUntilStartMs > REMINDER_THRESHOLD_MS;
-        const reminderScheduledAt = shouldScheduleReminder
-          ? new Date(startTimeMs - REMINDER_THRESHOLD_MS)
-          : null;
-
-        const newBookingId = Math.random().toString(36).substr(2, 9);
-
         // Check for double-bookings
-        const isOverlapping = activeBookings.some(
-          (b) =>
-            b.roomId === bookingData.roomId &&
-            b.status !== BookingStatus.REJECTED &&
-            b.startTime.getTime() < bookingData.endTime.getTime() &&
-            b.endTime.getTime() > bookingData.startTime.getTime(),
+        const isOverlapping = activeBookings.some(b =>
+          b.roomId === bookingData.roomId &&
+          b.status !== BookingStatus.REJECTED &&
+          ranges.some(({ startTime, endTime }) => b.startTime < endTime && b.endTime > startTime),
         );
 
         if (isOverlapping) {
@@ -1886,7 +1871,7 @@ const SmartRoomApplication: React.FC = () => {
           : "";
         if (!normalizedBookingEmail) {
           showNotification(
-            "Please enter a valid @yageo.com email address.",
+            uiText(language, "Please enter a valid @yageo.com email address.", "กรุณากรอกอีเมล @yageo.com ที่ถูกต้อง", "有効な @yageo.com のメールアドレスを入力してください。", "請輸入有效的 @yageo.com 電子郵件地址。", "请输入有效的 @yageo.com 电子邮箱地址。"),
             "error",
           );
           return false;
@@ -1897,14 +1882,14 @@ const SmartRoomApplication: React.FC = () => {
         } catch (lookupError) {
           console.error("YAGEO mailbox lookup failed:", lookupError);
           showNotification(
-            "Cannot verify this YAGEO mailbox. Please check the email address.",
+            uiText(language, "Cannot verify this YAGEO mailbox. Please check the email address.", "ไม่สามารถยืนยันอีเมล YAGEO นี้ กรุณาตรวจสอบที่อยู่อีเมล", "このYAGEOメールボックスを確認できません。アドレスを確認してください。", "無法驗證此 YAGEO 信箱，請確認電子郵件地址。", "无法验证此 YAGEO 邮箱，请确认电子邮箱地址。"),
             "error",
           );
           return false;
         }
 
-        const newBooking: any = {
-          id: newBookingId,
+        const createdAt = new Date();
+        const bookingFields = {
           roomId: bookingData.roomId,
           title: bookingData.title,
           organizer: bookingData.organizer,
@@ -1915,45 +1900,55 @@ const SmartRoomApplication: React.FC = () => {
           emailJobTitle: bookingData.emailJobTitle || "",
           emailDepartment: bookingData.emailDepartment || "",
           createdByUid: auth.currentUser?.uid || "",
-          startTime: bookingData.startTime,
-          endTime: bookingData.endTime,
-          status: BookingStatus.CONFIRMED, // Automatically confirm new bookings
-          createdAt: new Date(),
-          verificationEmailStatus: shouldScheduleReminder
-            ? "queued"
-            : "skipped",
-          verificationEmailScheduledAt: reminderScheduledAt,
-          verificationWindowOpenedAt: reminderScheduledAt,
-          verificationWindowClosedAt: bookingData.endTime,
+          email: normalizedBookingEmail,
+          status: BookingStatus.CONFIRMED,
+          createdAt,
         };
-
-        newBooking.email = normalizedBookingEmail;
+        const newBookings = ranges.map(({ startTime, endTime }) => {
+          const reminderTime = new Date(startTime.getTime() - VERIFICATION_WINDOW_BEFORE_MS);
+          const scheduledAt = reminderTime > createdAt ? reminderTime : null;
+          return {
+            ...bookingFields,
+            id: Math.random().toString(36).slice(2, 11),
+            startTime,
+            endTime,
+            verificationEmailStatus: scheduledAt ? "queued" : "skipped",
+            verificationEmailScheduledAt: scheduledAt,
+            verificationWindowOpenedAt: scheduledAt,
+            verificationWindowClosedAt: endTime,
+          };
+        });
+        const [firstBooking] = newBookings;
 
         if (isPortableMailApiEnabled()) {
-          const created = await createPortableBooking({
-            ...newBooking,
-            startTime: newBooking.startTime.toISOString(),
-            endTime: newBooking.endTime.toISOString(),
+          const serialized = newBookings.map(serializeBookingFields);
+          const saved = serialized.length === 1
+            ? [(await createPortableBooking(serialized[0])).booking]
+            : (await createPortableBookingBatch(serialized)).bookings;
+          const portableBookings = saved.map(record => ({
+            ...record,
+            startTime: new Date(String(record.startTime)),
+            endTime: new Date(String(record.endTime)),
+            createdAt: record.createdAt ? new Date(String(record.createdAt)) : new Date(),
+          }) as Booking);
+          const savedIds = new Set(portableBookings.map(booking => booking.id));
+          setBookings(previous => [
+            ...previous.filter(booking => !savedIds.has(booking.id)),
+            ...portableBookings,
+          ]);
+        } else if (newBookings.length === 1) {
+          await createFirestoreBookingWithConcurrency(firstBooking);
+        } else {
+          await httpsCallable(functions, "saveBookingWithConcurrency")({
+            operation: "createBatch",
+            bookings: newBookings.map(serializeBookingFields),
           });
-          const portableBooking = {
-            ...created.booking,
-            startTime: new Date(String(created.booking.startTime)),
-            endTime: new Date(String(created.booking.endTime)),
-            createdAt: created.booking.createdAt
-              ? new Date(String(created.booking.createdAt))
-              : new Date(),
-          } as Booking;
-          setBookings((previous) => [...previous, portableBooking]);
-          showBookingConfirmationModal(
-            bookingData.startTime,
-            shouldScheduleReminder ? "queued" : undefined,
-          );
-          return true;
         }
-        await createFirestoreBookingWithConcurrency(newBooking);
+
         showBookingConfirmationModal(
-          bookingData.startTime,
-          shouldScheduleReminder ? "queued" : undefined,
+          firstBooking.startTime,
+          firstBooking.verificationEmailScheduledAt ? "queued" : undefined,
+          newBookings.length,
         );
         return true;
       } else {
@@ -1973,9 +1968,7 @@ const SmartRoomApplication: React.FC = () => {
           )
         ) {
           showNotification(
-            language === "th"
-              ? "สามารถจองห้องได้เฉพาะเวลา 07:00 - 19:00 เท่านั้น"
-              : "Rooms can only be booked between 07:00 and 19:00.",
+            uiText(language, "Rooms can only be booked between 07:00 and 19:00.", "สามารถจองห้องได้เฉพาะเวลา 07:00 - 19:00 เท่านั้น", "予約できる時間は07:00～19:00です。", "僅能預約 07:00 至 19:00 的時段。", "仅可预订 07:00 至 19:00 的时段。"),
             "error",
           );
           return false;
@@ -1988,9 +1981,7 @@ const SmartRoomApplication: React.FC = () => {
           )
         ) {
           showNotification(
-            language === "th"
-              ? "ไม่สามารถจองช่วงเวลาที่ห้องปิดใช้งานชั่วคราวได้"
-              : "Cannot book during a temporary disabled period.",
+            uiText(language, "Cannot book during a temporary disabled period.", "ไม่สามารถจองช่วงเวลาที่ห้องปิดใช้งานชั่วคราวได้", "利用停止中の時間帯は予約できません。", "暫停使用期間無法預約。", "暂停使用期间无法预订。"),
             "error",
           );
           return false;
@@ -2015,9 +2006,7 @@ const SmartRoomApplication: React.FC = () => {
           setIsModalOpen(false);
           setSelectedRoom(null);
           showNotification(
-            language === "th"
-              ? "ยกเลิกการเข้าร่วมและคืนเวลาจองห้องเรียบร้อย"
-              : "Booking released successfully",
+            uiText(language, "Booking released successfully", "ยกเลิกการเข้าร่วมและคืนเวลาจองห้องเรียบร้อย", "予約を解除しました", "已釋出預約時段", "已释放预订时段"),
             "success",
           );
           return true;
@@ -2088,9 +2077,7 @@ const SmartRoomApplication: React.FC = () => {
     } catch (e) {
       if (isBookingConflictError(e)) {
         showNotification(
-          language === "th"
-            ? "ช่วงเวลานี้มีการจองห้องแล้ว กรุณาเลือกเวลาอื่น"
-            : "This room was just booked by someone else. Please choose another time.",
+          uiText(language, "This room was just booked by someone else. Please choose another time.", "ช่วงเวลานี้มีการจองห้องแล้ว กรุณาเลือกเวลาอื่น", "この時間は先に予約されました。別の時間を選択してください。", "此時段剛被他人預約，請選擇其他時段。", "此时段刚被他人预订，请选择其他时段。"),
           "error",
         );
         return false;
@@ -2139,7 +2126,7 @@ const SmartRoomApplication: React.FC = () => {
           fallback={
             <div className="flex flex-col items-center justify-center min-h-[400px] text-slate-500 font-bold p-8 bg-white border border-slate-200 rounded-2xl shadow-sm">
               <div className="w-10 h-10 border-4 border-brand-500 border-t-transparent rounded-full animate-spin mb-4"></div>
-              <span>Loading Admin Panel...</span>
+              <span>{uiText(language, "Loading Admin Panel...", "กำลังโหลดระบบแอดมิน...", "管理パネルを読み込み中…", "正在載入管理面板…", "正在加载管理面板…")}</span>
             </div>
           }
         >
@@ -2209,13 +2196,11 @@ const SmartRoomApplication: React.FC = () => {
 
         <BookingConfirmationModal
           isOpen={bookingConfirmationModal.isOpen}
-          title={language === "th" ? "ยืนยันการจองสำเร็จ" : "Booking confirmed"}
+          title={uiText(language, "Booking confirmed", "ยืนยันการจองสำเร็จ", "予約が確定しました", "預約已確認", "预订已确认")}
           message={bookingConfirmationModal.message}
-          confirmText={language === "th" ? "ยืนยัน" : "Confirm"}
+          confirmText={uiText(language, "Confirm", "ยืนยัน", "確認", "確認", "确认")}
           closeLabel={
-            language === "th"
-              ? "ปิดข้อความยืนยันการจอง"
-              : "Close booking confirmation"
+            uiText(language, "Close booking confirmation", "ปิดข้อความยืนยันการจอง", "予約確認を閉じる", "關閉預約確認", "关闭预订确认")
           }
           onClose={closeBookingConfirmationModal}
         />
@@ -2239,10 +2224,24 @@ const SmartRoomApplication: React.FC = () => {
         ? "timeline"
         : "status";
   const announcementAudience = adminUser ? "logged_in" : "guests";
+  const isTimelineSidebarActive = currentView === "dashboard" && dashboardActiveView === "timeline" &&
+    selectedRoomId === "ALL" && isTimelineBookingPanelOpen;
+  const isSidebarCollapsed = isTimelineSidebarActive ? bookingSidebarOverride ?? true : isSidebarManuallyCollapsed;
+  const sidebarToggleLabel = isSidebarCollapsed
+    ? (uiText(language, "Expand sidebar", "ขยายแถบด้านข้าง", "サイドバーを展開", "展開側邊欄", "展开侧边栏"))
+    : (uiText(language, "Collapse sidebar", "ย่อแถบด้านข้าง", "サイドバーを折りたたむ", "收合側邊欄", "收起侧边栏"));
+  const dashboardLabel = uiText(language, "Dashboard", "แดชบอร์ด", "ダッシュボード", "儀表板", "仪表板");
+  const leaderboardLabel = uiText(language, "Leaderboard", "อันดับการใช้ห้อง", "利用ランキング", "使用排行榜", "使用排行榜");
+
+  const toggleSidebar = () => {
+    if (isTimelineSidebarActive) setBookingSidebarOverride(!isSidebarCollapsed);
+    else setIsSidebarManuallyCollapsed(!isSidebarCollapsed);
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row">
       <LocalNetworkAccessGuide
+        language={language}
         onAccessGranted={() => setPortableNetworkReady(true)}
       />
       <AnnouncementModal
@@ -2255,7 +2254,7 @@ const SmartRoomApplication: React.FC = () => {
         type="button"
         onClick={() => setIsMobileDrawerOpen(true)}
         className="fixed left-4 top-4 z-30 md:hidden inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white text-slate-700 shadow-lg border border-slate-200"
-        aria-label={language === "th" ? "เปิดเมนู" : "Open menu"}
+        aria-label={uiText(language, "Open menu", "เปิดเมนู", "メニューを開く", "開啟選單", "打开菜单")}
       >
         <Menu className="h-6 w-6" />
       </button>
@@ -2265,256 +2264,297 @@ const SmartRoomApplication: React.FC = () => {
           type="button"
           className="fixed inset-0 z-40 bg-slate-900/40 md:hidden"
           onClick={() => setIsMobileDrawerOpen(false)}
-          aria-label={language === "th" ? "ปิดเมนู" : "Close menu"}
+          aria-label={uiText(language, "Close menu", "ปิดเมนู", "メニューを閉じる", "關閉選單", "关闭菜单")}
         />
       )}
 
       {/* Sidebar Navigation */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-80 max-w-[85vw] bg-white border-r border-slate-200 flex-shrink-0 flex flex-col transform transition-transform duration-300 ease-out md:sticky md:top-0 md:z-10 md:h-screen md:w-64 md:max-w-none md:translate-x-0 ${isMobileDrawerOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full"}`}
+        id="smartroom-sidebar"
+        data-collapsed={isSidebarCollapsed}
+        className={`fixed inset-y-0 left-0 z-50 w-80 max-w-[85vw] bg-white border-r border-slate-200 flex-shrink-0 flex flex-col transform transition-[transform,width] duration-300 ease-out motion-reduce:transition-none md:sticky md:top-0 md:z-10 md:h-screen md:max-w-none md:translate-x-0 ${isSidebarCollapsed ? "md:w-[4.5rem]" : "md:w-64"} ${isMobileDrawerOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full"}`}
       >
-        <div className="p-6">
-          <div className="mb-4 flex justify-end md:hidden">
-            <button
-              type="button"
-              onClick={() => setIsMobileDrawerOpen(false)}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-700"
-              aria-label={language === "th" ? "ปิดเมนู" : "Close menu"}
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-          <div
-            onClick={() => {
-              navigateToView("dashboard");
-              setDashboardActiveView("status");
-              setSelectedRoomId("ALL");
-              setFilterType("All");
-              setIsMobileDrawerOpen(false);
-            }}
-            className="flex items-center space-x-3 text-brand-500 mb-6 transition-all cursor-pointer hover:opacity-85 active:scale-[0.99]"
-          >
-            <img
-              src="/favicon.png"
-              alt="TOKIN Smart Room Logo"
-              className="w-9 h-9 object-contain"
-            />
-            <div className="flex flex-col">
-              <span className="text-xl font-extrabold tracking-tight leading-none text-brand-500">
-                TOKIN
-              </span>
-              <span className="text-xs font-bold tracking-wider text-slate-400 mt-1">
-                Smart Room
-              </span>
+        <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
+          <div className="sidebar-section shrink-0 p-6">
+            <div className="mb-4 flex justify-end md:hidden">
+              <button
+                type="button"
+                onClick={() => setIsMobileDrawerOpen(false)}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                aria-label={uiText(language, "Close menu", "ปิดเมนู", "メニューを閉じる", "關閉選單", "关闭菜单")}
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
-          </div>
-
-          {/* Language Switcher */}
-          <div className="flex bg-slate-100 p-1 rounded-lg mb-6 border border-slate-200 shadow-sm">
-            <button
-              onClick={() => setLanguage("en")}
-              className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-all ${language === "en" ? "bg-white text-slate-800 shadow-sm" : "text-slate-400 hover:text-slate-600"}`}
-            >
-              English
-            </button>
-            <button
-              onClick={() => setLanguage("th")}
-              className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-all ${language === "th" ? "bg-white text-slate-800 shadow-sm" : "text-slate-400 hover:text-slate-600"}`}
-            >
-              ภาษาไทย
-            </button>
-          </div>
-
-          <div className="space-y-6">
-            <div>
-              <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
-                {t.menu}
-              </h3>
-              <div className="space-y-1">
-                <button
-                  onClick={() => {
-                    navigateToView("dashboard");
-                    setDashboardActiveView("status");
-                    setSelectedRoomId("ALL");
-                    setIsMobileDrawerOpen(false);
-                  }}
-                  className={`w-full text-left px-4 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center space-x-3 ${currentView === "dashboard" ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-50"} cursor-pointer`}
-                >
-                  <LayoutGrid className="w-5 h-5" />
-                  <span>{language === "th" ? "แดชบอร์ด" : "Dashboard"}</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    navigateToView("leaderboard");
-                    setIsMobileDrawerOpen(false);
-                  }}
-                  className={`w-full text-left px-4 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center space-x-3 ${currentView === "leaderboard" ? "bg-amber-50 text-amber-800" : "text-slate-600 hover:bg-slate-50"} cursor-pointer`}
-                >
-                  <Trophy className="w-5 h-5" />
-                  <span>
-                    {language === "th" ? "อันดับการใช้ห้อง" : "Leaderboard"}
+            <div className="mb-6 flex min-h-[2.5rem] items-center">
+              <button
+                type="button"
+                onClick={() => {
+                  navigateToView("dashboard");
+                  setDashboardActiveView("status");
+                  setSelectedRoomId("ALL");
+                  setFilterType("All");
+                  setIsMobileDrawerOpen(false);
+                }}
+                className="sidebar-expanded-content flex items-center gap-3 text-left text-brand-500 transition-all cursor-pointer hover:opacity-85 active:scale-[0.99]"
+              >
+                <img
+                  src="/favicon.png"
+                  alt={uiText(language, "TOKIN Smart Room Logo", "โลโก้ TOKIN Smart Room", "TOKIN Smart Roomのロゴ", "TOKIN Smart Room 標誌", "TOKIN Smart Room 标志")}
+                  className="w-9 h-9 shrink-0 object-contain"
+                />
+                <span className="flex flex-col">
+                  <span className="text-xl font-extrabold tracking-tight leading-none text-brand-500">
+                    TOKIN
                   </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsUserGuideOpen(true);
-                    setIsMobileDrawerOpen(false);
-                  }}
-                  className="w-full text-left px-4 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center space-x-3 text-slate-600 hover:bg-slate-50 cursor-pointer"
-                >
-                  <BookOpen className="w-5 h-5" />
-                  <span>{t.userGuideBtn}</span>
-                </button>
-              </div>
+                  <span className="text-xs font-bold tracking-wider text-slate-400 mt-1">
+                    Smart Room
+                  </span>
+                </span>
+              </button>
             </div>
 
-            {currentView === "dashboard" && (
-              <div className="animate-in fade-in slide-in-from-left-2 duration-300">
-                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
-                  {t.filterRooms}
+            {/* Language Switcher */}
+            <div className="mb-6">
+              <LanguageSelect language={language} onChange={setLanguage} collapsed={isSidebarCollapsed} />
+            </div>
+
+            <div className="space-y-6">
+              <div>
+                <h3 className="sidebar-expanded-content text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
+                  {t.menu}
                 </h3>
                 <div className="space-y-1">
                   <button
                     onClick={() => {
-                      setFilterType("All");
+                      navigateToView("dashboard");
+                      setDashboardActiveView("status");
                       setSelectedRoomId("ALL");
                       setIsMobileDrawerOpen(false);
                     }}
-                    className={`w-full text-left px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center justify-between ${selectedRoomId === "ALL" && filterType === "All" ? "text-slate-900 bg-slate-100" : "text-slate-500 hover:text-slate-900"}`}
+                    aria-label={dashboardLabel}
+                    title={isSidebarCollapsed ? dashboardLabel : undefined}
+                    className={`sidebar-link w-full text-left px-4 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-3 ${currentView === "dashboard" ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-50"} cursor-pointer`}
                   >
-                    <span>{t.allRoomsSelector}</span>
-                    <span className="bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded text-[10px]">
-                      {effectiveRooms.length}
-                    </span>
+                    <LayoutGrid className="w-5 h-5" />
+                    <span className="sidebar-expanded-content">{dashboardLabel}</span>
                   </button>
+
                   <button
                     onClick={() => {
-                      setFilterType(RoomType.MEETING);
-                      if (selectedRoomId !== "ALL") {
-                        const firstRoom = effectiveRooms.find(
-                          (r) => r.type === RoomType.MEETING,
-                        );
-                        if (firstRoom) setSelectedRoomId(firstRoom.id);
-                      }
+                      navigateToView("leaderboard");
                       setIsMobileDrawerOpen(false);
                     }}
-                    className={`w-full text-left px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center justify-between ${currentActiveFilterType === RoomType.MEETING ? "text-slate-900 bg-slate-100" : "text-slate-500 hover:text-slate-900"}`}
+                    aria-label={leaderboardLabel}
+                    title={isSidebarCollapsed ? leaderboardLabel : undefined}
+                    className={`sidebar-link w-full text-left px-4 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-3 ${currentView === "leaderboard" ? "bg-amber-50 text-amber-800" : "text-slate-600 hover:bg-slate-50"} cursor-pointer`}
                   >
-                    <span>{t.meetingRoom}</span>
-                    <span className="bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded text-[10px]">
-                      {
-                        effectiveRooms.filter(
-                          (r) => r.type === RoomType.MEETING,
-                        ).length
-                      }
-                    </span>
+                    <Trophy className="w-5 h-5" />
+                    <span className="sidebar-expanded-content">{leaderboardLabel}</span>
                   </button>
+
                   <button
+                    type="button"
                     onClick={() => {
-                      setFilterType(RoomType.RECEPTION);
-                      if (selectedRoomId !== "ALL") {
-                        const firstRoom = effectiveRooms.find(
-                          (r) => r.type === RoomType.RECEPTION,
-                        );
-                        if (firstRoom) setSelectedRoomId(firstRoom.id);
-                      }
+                      setIsUserGuideOpen(true);
                       setIsMobileDrawerOpen(false);
                     }}
-                    className={`w-full text-left px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center justify-between ${currentActiveFilterType === RoomType.RECEPTION ? "text-slate-900 bg-slate-100" : "text-slate-500 hover:text-slate-900"}`}
+                    aria-label={t.userGuideBtn}
+                    title={isSidebarCollapsed ? t.userGuideBtn : undefined}
+                    className="sidebar-link w-full text-left px-4 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-3 text-slate-600 hover:bg-slate-50 cursor-pointer"
                   >
-                    <span>{t.receptionArea}</span>
-                    <span className="bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded text-[10px]">
-                      {
-                        effectiveRooms.filter(
-                          (r) => r.type === RoomType.RECEPTION,
-                        ).length
-                      }
-                    </span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setFilterType(RoomType.TRAINING);
-                      if (selectedRoomId !== "ALL") {
-                        const firstRoom = effectiveRooms.find(
-                          (r) => r.type === RoomType.TRAINING,
-                        );
-                        if (firstRoom) setSelectedRoomId(firstRoom.id);
-                      }
-                      setIsMobileDrawerOpen(false);
-                    }}
-                    className={`w-full text-left px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center justify-between ${currentActiveFilterType === RoomType.TRAINING ? "text-slate-900 bg-slate-100" : "text-slate-500 hover:text-slate-900"}`}
-                  >
-                    <span>{t.trainingRoom}</span>
-                    <span className="bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded text-[10px]">
-                      {
-                        effectiveRooms.filter(
-                          (r) => r.type === RoomType.TRAINING,
-                        ).length
-                      }
-                    </span>
+                    <BookOpen className="w-5 h-5" />
+                    <span className="sidebar-expanded-content">{t.userGuideBtn}</span>
                   </button>
                 </div>
               </div>
-            )}
-          </div>
-        </div>
 
-        <div className="px-6 py-6 border-t border-slate-100 hidden md:block">
-          <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">
-            {t.liveStatus}
-          </h3>
-          <div className="space-y-3">
-            <div className="flex justify-between items-center text-sm">
-              <span className="text-slate-600">{t.totalRooms}</span>
-              <span className="font-semibold text-slate-900">
-                {stats.total}
-              </span>
+              {currentView === "dashboard" && (
+                <div className="animate-in fade-in slide-in-from-left-2 duration-300">
+                  <h3 className="sidebar-expanded-content text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
+                    {t.filterRooms}
+                  </h3>
+                  <div className="space-y-1">
+                    <button
+                      onClick={() => {
+                        setFilterType("All");
+                        setSelectedRoomId("ALL");
+                        setIsMobileDrawerOpen(false);
+                      }}
+                      aria-label={t.allRoomsSelector}
+                      title={isSidebarCollapsed ? t.allRoomsSelector : undefined}
+                      className={`sidebar-link w-full text-left px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center justify-between ${selectedRoomId === "ALL" && filterType === "All" ? "text-slate-900 bg-slate-100" : "text-slate-500 hover:text-slate-900"}`}
+                    >
+                      <Layers className="sidebar-compact-content hidden h-5 w-5" aria-hidden="true" />
+                      <span className="sidebar-expanded-content">{t.allRoomsSelector}</span>
+                      <span className="sidebar-expanded-content bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded text-[10px]">
+                        {effectiveRooms.length}
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setFilterType(RoomType.MEETING);
+                        if (selectedRoomId !== "ALL") {
+                          const firstRoom = effectiveRooms.find(
+                            (r) => r.type === RoomType.MEETING,
+                          );
+                          if (firstRoom) setSelectedRoomId(firstRoom.id);
+                        }
+                        setIsMobileDrawerOpen(false);
+                      }}
+                      aria-label={t.meetingRoom}
+                      title={isSidebarCollapsed ? t.meetingRoom : undefined}
+                      className={`sidebar-link w-full text-left px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center justify-between ${currentActiveFilterType === RoomType.MEETING ? "text-slate-900 bg-slate-100" : "text-slate-500 hover:text-slate-900"}`}
+                    >
+                      <Presentation className="sidebar-compact-content hidden h-5 w-5" aria-hidden="true" />
+                      <span className="sidebar-expanded-content">{t.meetingRoom}</span>
+                      <span className="sidebar-expanded-content bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded text-[10px]">
+                        {
+                          effectiveRooms.filter(
+                            (r) => r.type === RoomType.MEETING,
+                          ).length
+                        }
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setFilterType(RoomType.RECEPTION);
+                        if (selectedRoomId !== "ALL") {
+                          const firstRoom = effectiveRooms.find(
+                            (r) => r.type === RoomType.RECEPTION,
+                          );
+                          if (firstRoom) setSelectedRoomId(firstRoom.id);
+                        }
+                        setIsMobileDrawerOpen(false);
+                      }}
+                      aria-label={t.receptionArea}
+                      title={isSidebarCollapsed ? t.receptionArea : undefined}
+                      className={`sidebar-link w-full text-left px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center justify-between ${currentActiveFilterType === RoomType.RECEPTION ? "text-slate-900 bg-slate-100" : "text-slate-500 hover:text-slate-900"}`}
+                    >
+                      <Armchair className="sidebar-compact-content hidden h-5 w-5" aria-hidden="true" />
+                      <span className="sidebar-expanded-content">{t.receptionArea}</span>
+                      <span className="sidebar-expanded-content bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded text-[10px]">
+                        {
+                          effectiveRooms.filter(
+                            (r) => r.type === RoomType.RECEPTION,
+                          ).length
+                        }
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setFilterType(RoomType.TRAINING);
+                        if (selectedRoomId !== "ALL") {
+                          const firstRoom = effectiveRooms.find(
+                            (r) => r.type === RoomType.TRAINING,
+                          );
+                          if (firstRoom) setSelectedRoomId(firstRoom.id);
+                        }
+                        setIsMobileDrawerOpen(false);
+                      }}
+                      aria-label={t.trainingRoom}
+                      title={isSidebarCollapsed ? t.trainingRoom : undefined}
+                      className={`sidebar-link w-full text-left px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center justify-between ${currentActiveFilterType === RoomType.TRAINING ? "text-slate-900 bg-slate-100" : "text-slate-500 hover:text-slate-900"}`}
+                    >
+                      <GraduationCap className="sidebar-compact-content hidden h-5 w-5" aria-hidden="true" />
+                      <span className="sidebar-expanded-content">{t.trainingRoom}</span>
+                      <span className="sidebar-expanded-content bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded text-[10px]">
+                        {
+                          effectiveRooms.filter(
+                            (r) => r.type === RoomType.TRAINING,
+                          ).length
+                        }
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-            <div className="flex justify-between items-center text-sm">
-              <span className="text-slate-600">{t.availableNow}</span>
-              <span className="font-semibold text-green-600">
-                {stats.available}
-              </span>
+          </div>
+
+          <div className="sidebar-expanded-content shrink-0 px-6 py-6 border-t border-slate-100 hidden md:block">
+            <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">
+              {t.liveStatus}
+            </h3>
+            <div className="space-y-3">
+              <div className="flex justify-between items-center text-sm">
+                <span className="text-slate-600">{t.totalRooms}</span>
+                <span className="font-semibold text-slate-900">
+                  {stats.total}
+                </span>
+              </div>
+              <div className="flex justify-between items-center text-sm">
+                <span className="text-slate-600">{t.availableNow}</span>
+                <span className="font-semibold text-green-600">
+                  {stats.available}
+                </span>
+              </div>
+              <div className="flex justify-between items-center text-sm">
+                <span className="text-slate-600">{t.occupied}</span>
+                <span className="font-semibold text-red-600">
+                  {stats.total - stats.available}
+                </span>
+              </div>
             </div>
-            <div className="flex justify-between items-center text-sm">
-              <span className="text-slate-600">{t.occupied}</span>
-              <span className="font-semibold text-red-600">
-                {stats.total - stats.available}
-              </span>
+          </div>
+          <div className="sidebar-section shrink-0 p-6 mt-auto border-t border-slate-200">
+            <button
+              onClick={() => {
+                if (adminUser) {
+                  navigateToView("admin");
+                } else {
+                  setIsAdminLoginModalOpen(true);
+                }
+                setIsMobileDrawerOpen(false);
+              }}
+              aria-label={t.adminPanel}
+              title={isSidebarCollapsed ? t.adminPanel : undefined}
+              className={`sidebar-link w-full text-left px-4 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-3 ${currentView === "admin" ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-50"} cursor-pointer`}
+            >
+              <Settings className="w-5 h-5" />
+              <span className="sidebar-expanded-content">{t.adminPanel}</span>
+            </button>
+            <div
+              className="sidebar-expanded-content mt-3 text-center text-[10px] font-semibold tracking-wide text-slate-400"
+              title={uiText(language, "TOKIN Smart Room web release", "รุ่นเว็บ TOKIN Smart Room", "TOKIN Smart Room ウェブ版", "TOKIN Smart Room 網頁版本", "TOKIN Smart Room 网页版本")}
+            >
+              {APP_VERSION}
             </div>
           </div>
         </div>
-        <div className="p-6 mt-auto border-t border-slate-200">
-          <button
-            onClick={() => {
-              if (adminUser) {
-                navigateToView("admin");
-              } else {
-                setIsAdminLoginModalOpen(true);
-              }
-              setIsMobileDrawerOpen(false);
-            }}
-            className={`w-full text-left px-4 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center space-x-3 ${currentView === "admin" ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-50"} cursor-pointer`}
-          >
-            <Settings className="w-5 h-5" />
-            <span>{t.adminPanel}</span>
-          </button>
-          <div
-            className="mt-3 text-center text-[10px] font-semibold tracking-wide text-slate-400"
-            title="TOKIN Smart Room web release"
-          >
-            {APP_VERSION}
-          </div>
-        </div>
+        <button
+          type="button"
+          onClick={toggleSidebar}
+          aria-label={sidebarToggleLabel}
+          aria-controls="smartroom-sidebar"
+          aria-expanded={!isSidebarCollapsed}
+          title={sidebarToggleLabel}
+          className="absolute right-[23px] top-8 hidden h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm transition-colors hover:bg-slate-100 hover:text-slate-700 motion-reduce:transition-none md:inline-flex"
+        >
+          <ChevronLeft aria-hidden="true" className={`h-4 w-4 transition-transform duration-300 ease-out motion-reduce:transition-none ${isSidebarCollapsed ? "rotate-180" : ""}`} />
+        </button>
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-6 pt-20 md:p-8 overflow-y-auto">
+      <main className="flex-1 min-w-0 p-6 pt-20 md:p-8 overflow-y-auto">
         {currentView === "dashboard" &&
-          (isInitialLoading ? (
+          (hasDashboardLoadError ? (
+            <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+              <AlertCircle aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-brand-600" />
+              <div>
+                <p role="alert" className="text-sm font-medium text-slate-700">
+                  {uiText(language, "The room schedule could not be loaded. Check your connection and try again.", "ไม่สามารถโหลดตารางการจองห้องได้ กรุณาตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง", "会議室の予定を読み込めませんでした。接続を確認して、もう一度お試しください。", "無法載入會議室時程。請檢查連線後再試一次。", "无法加载会议室日程。请检查连接后重试。")}
+                </p>
+                <button
+                  type="button"
+                  onClick={retryDashboardLoad}
+                  className="mt-3 rounded-lg bg-brand-500 px-3 py-2 text-xs font-semibold text-white hover:bg-brand-600"
+                >
+                  {uiText(language, "Try again", "ลองอีกครั้ง", "再試行", "再試一次", "重试")}
+                </button>
+              </div>
+            </div>
+          ) : isInitialLoading ? (
             <DashboardSkeleton />
           ) : (
             <Dashboard
@@ -2529,7 +2569,7 @@ const SmartRoomApplication: React.FC = () => {
               setSelectedRoomId={setSelectedRoomId}
               activeView={dashboardActiveView}
               onActiveViewChange={setDashboardActiveView}
-              onNavigateToLeaderboard={() => navigateToView("leaderboard")}
+              onTimelineBookingPanelChange={handleTimelineBookingPanelChange}
               mascotAssignments={mascotAssignments}
             />
           ))}
@@ -2550,7 +2590,7 @@ const SmartRoomApplication: React.FC = () => {
               <div className="w-full h-96 flex flex-col items-center justify-center">
                 <div className="w-8 h-8 border-3 border-brand-500 border-t-transparent rounded-full animate-spin mb-4"></div>
                 <span className="text-slate-500 font-bold text-sm">
-                  Loading Admin Panel...
+                  {uiText(language, "Loading Admin Panel...", "กำลังโหลดระบบแอดมิน...", "管理パネルを読み込み中…", "正在載入管理面板…", "正在加载管理面板…")}
                 </span>
               </div>
             }
@@ -2593,13 +2633,11 @@ const SmartRoomApplication: React.FC = () => {
 
       <BookingConfirmationModal
         isOpen={bookingConfirmationModal.isOpen}
-        title={language === "th" ? "ยืนยันการจองสำเร็จ" : "Booking confirmed"}
+        title={uiText(language, "Booking confirmed", "ยืนยันการจองสำเร็จ", "予約が確定しました", "預約已確認", "预订已确认")}
         message={bookingConfirmationModal.message}
-        confirmText={language === "th" ? "ยืนยัน" : "Confirm"}
+        confirmText={uiText(language, "Confirm", "ยืนยัน", "確認", "確認", "确认")}
         closeLabel={
-          language === "th"
-            ? "ปิดข้อความยืนยันการจอง"
-            : "Close booking confirmation"
+          uiText(language, "Close booking confirmation", "ปิดข้อความยืนยันการจอง", "予約確認を閉じる", "關閉預約確認", "关闭预订确认")
         }
         onClose={closeBookingConfirmationModal}
       />
@@ -2632,7 +2670,7 @@ const SmartRoomApplication: React.FC = () => {
                 <div className="w-full max-w-sm bg-white border border-slate-200 rounded-2xl shadow-xl p-8 flex flex-col items-center justify-center min-h-[300px]">
                   <div className="w-8 h-8 border-3 border-brand-500 border-t-transparent rounded-full animate-spin mb-4"></div>
                   <span className="text-slate-500 font-bold text-sm">
-                    Loading Login...
+                    {uiText(language, "Loading Login...", "กำลังโหลดหน้าเข้าสู่ระบบ...", "ログイン画面を読み込み中…", "正在載入登入畫面…", "正在加载登录界面…")}
                   </span>
                 </div>
               }
@@ -2717,7 +2755,11 @@ const SmartRoomApplication: React.FC = () => {
 
 const App: React.FC = () => {
   const [routeMode, setRouteMode] = useState<RouteMode>(() => getRouteMode());
-  const [language] = useState<"th" | "en">(() => getStoredLanguage());
+  const language = getStoredLanguage();
+
+  useEffect(() => {
+    if (routeMode !== "app") document.documentElement.lang = language;
+  }, [routeMode, language]);
 
   useEffect(() => {
     const handlePopState = () => setRouteMode(getRouteMode());

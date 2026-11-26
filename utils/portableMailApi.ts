@@ -218,6 +218,7 @@ export interface PortableAdminMascotAssignment {
 const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
   const user = await ensureFirebaseUser();
   const token = await user.getIdToken();
+  init?.signal?.throwIfAborted();
   const response = await fetchFromApi(path, {
     ...init,
     headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...(init?.headers || {}) },
@@ -229,11 +230,12 @@ const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
 
 export const isPortableMailApiEnabled = () => Boolean(apiBaseUrl);
 
-export const getPortableRooms = () => request<{ rooms: PortableRoom[] }>('/api/rooms');
-export const getPortableBookings = () => request<{ bookings: PortableBooking[] }>('/api/bookings');
-export const getPortableActiveAnnouncement = async (page: string, audience: 'guests' | 'logged_in') => {
+export const getPortableRooms = (signal?: AbortSignal) => request<{ rooms: PortableRoom[] }>('/api/rooms', { signal });
+export const getPortableBookings = (signal?: AbortSignal) => request<{ bookings: PortableBooking[] }>('/api/bookings', { signal });
+export const getPortableActiveAnnouncement = async (page: string, audience: 'guests' | 'logged_in', signal?: AbortSignal) => {
   const response = await fetchFromApi(`/api/announcements/active?page=${encodeURIComponent(page)}&audience=${encodeURIComponent(audience)}`, {
     headers: { accept: 'application/json' },
+    signal,
   });
   const result = await response.json().catch(() => ({})) as {
     success?: boolean;
@@ -349,6 +351,8 @@ export const getPortableAdminEmailHistory = async () => {
   return result.data?.history || [];
 };
 export const createPortableBooking = (booking: Record<string, unknown>) => request<{ booking: Record<string, unknown>; status: 'sent' | 'failed'; emailError?: string }>('/api/bookings', { method: 'POST', body: JSON.stringify(booking) });
+export const createPortableBookingBatch = (bookings: Record<string, unknown>[]) =>
+  request<{ bookings: Record<string, unknown>[] }>('/api/bookings/batch', { method: 'POST', body: JSON.stringify({ bookings }) });
 export const getPortableVerificationContext = (bookingId: string, token: string) => request<PortableVerificationContext>(`/api/bookings/${encodeURIComponent(bookingId)}/verification-context?token=${encodeURIComponent(token)}`);
 export const searchPortableMailboxes = (query: string) => request<{ users?: PortableMailboxUser[] }>(`/api/mailboxes?query=${encodeURIComponent(query)}`);
 export const lookupPortableMailbox = (email: string) => request<{ exists?: boolean; email?: string; user?: unknown }>('/api/mailboxes/lookup', { method: 'POST', body: JSON.stringify({ email }) });

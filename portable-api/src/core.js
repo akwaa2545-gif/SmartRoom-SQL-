@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 
 const DEFAULT_YAGEO_DOMAIN = "yageo.com";
 const CHECK_IN_WINDOW_MS = 15 * 60 * 1000;
+const BANGKOK_UTC_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 class ApiError extends Error {
   constructor(status, code, message) {
@@ -94,6 +95,52 @@ function getCheckInWindowState(booking, now = Date.now()) {
   return { state: "active", window };
 }
 
+function currentBangkokDayStart(now = new Date()) {
+  const bangkokNow = new Date(now.getTime() + BANGKOK_UTC_OFFSET_MS);
+  return new Date(
+    Date.UTC(
+      bangkokNow.getUTCFullYear(),
+      bangkokNow.getUTCMonth(),
+      bangkokNow.getUTCDate(),
+    ) - BANGKOK_UTC_OFFSET_MS,
+  );
+}
+
+function requiredText(value, name, maxLength) {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text || text.length > maxLength)
+    throw new ApiError(400, `invalid-${name}`, `${name} is invalid.`);
+  return text;
+}
+
+function optionalText(value, name, maxLength) {
+  if (value === undefined || value === null) return "";
+  if (typeof value !== "string")
+    throw new ApiError(400, `invalid-${name}`, `${name} is invalid.`);
+  const text = value.trim();
+  if (text.length > maxLength)
+    throw new ApiError(400, `invalid-${name}`, `${name} is invalid.`);
+  return text;
+}
+
+function parseBookingTime(value, name) {
+  if (typeof value !== "string" || value.length > 64) {
+    throw new ApiError(
+      400,
+      "invalid-booking-time",
+      `${name} must be a valid ISO date-time.`,
+    );
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime()))
+    throw new ApiError(
+      400,
+      "invalid-booking-time",
+      `${name} must be a valid ISO date-time.`,
+    );
+  return date;
+}
+
 function createToken() {
   return crypto.randomBytes(32).toString("base64url");
 }
@@ -110,6 +157,10 @@ module.exports = {
   emailsForUser,
   toDate,
   getCheckInWindowState,
+  currentBangkokDayStart,
+  requiredText,
+  optionalText,
+  parseBookingTime,
   createToken,
   hashToken,
   CHECK_IN_WINDOW_MS,

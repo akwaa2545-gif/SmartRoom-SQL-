@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
+import { type Language, uiText } from '../translations';
 import { Booking } from '../types';
 import { Hash, X } from 'lucide-react';
 
 interface CheckInValidationModalProps {
   booking: Booking;
-  language: 'th' | 'en';
+  language: Language;
   onClose: () => void;
   onCheckIn: (bookingId: string) => Promise<void>;
 }
@@ -27,16 +28,14 @@ const CheckInValidationModal: React.FC<CheckInValidationModalProps> = ({
 
     const enteredDeskNumber = normalize(deskNumber);
     if (!/^\d{4}$/.test(enteredDeskNumber)) {
-      setError(language === 'th' ? 'กรุณากรอกเบอร์โต๊ะ 4 หลัก' : 'Enter the assigned 4-digit Desk Number.');
+      setError(uiText(language, 'Enter the assigned 4-digit Desk Number.', 'กรุณากรอกเบอร์โต๊ะ 4 หลัก', '指定された4桁の座席番号を入力してください。', '請輸入指定的 4 位數座位號碼。', '请输入指定的 4 位数座位号。'));
       return;
     }
 
     const deskMatches = enteredDeskNumber === normalize(booking.deskNumber);
 
     if (!deskMatches) {
-      setError(language === 'th'
-        ? 'เบอร์โต๊ะไม่ตรงกับรายการจองนี้ กรุณาตรวจสอบเบอร์โต๊ะ 4 หลัก'
-        : 'The entered Desk Number does not match this booking. Check the assigned 4-digit Desk Number.');
+      setError(uiText(language, 'The entered Desk Number does not match this booking. Check the assigned 4-digit Desk Number.', 'เบอร์โต๊ะไม่ตรงกับรายการจองนี้ กรุณาตรวจสอบเบอร์โต๊ะ 4 หลัก', '入力した座席番号がこの予約と一致しません。指定された4桁の座席番号を確認してください。', '輸入的座位號碼與此預約不符。請確認指定的 4 位數座位號碼。', '输入的座位号与此预订不符。请确认指定的 4 位数座位号。'));
       return;
     }
 
@@ -46,7 +45,7 @@ const CheckInValidationModal: React.FC<CheckInValidationModalProps> = ({
       onClose();
     } catch (err) {
       console.error(err);
-      setError(language === 'th' ? 'เช็คอินไม่สำเร็จ กรุณาลองอีกครั้ง' : 'Check-in failed. Please try again.');
+      setError(uiText(language, 'Check-in failed. Please try again.', 'เช็คอินไม่สำเร็จ กรุณาลองอีกครั้ง', 'チェックインできませんでした。もう一度お試しください。', '報到失敗，請再試一次。', '签到失败，请重试。'));
     } finally {
       setIsSubmitting(false);
     }
@@ -58,19 +57,17 @@ const CheckInValidationModal: React.FC<CheckInValidationModalProps> = ({
         <div className="flex items-start justify-between gap-4 border-b border-slate-100 p-4 sm:p-5 flex-shrink-0">
           <div>
             <h3 className="text-base sm:text-lg font-bold text-slate-900">
-              {language === 'th' ? 'ยืนยันข้อมูลเพื่อ Check-in' : 'Verify Check-in'}
+              {uiText(language, 'Verify Check-in', 'ยืนยันข้อมูลเพื่อ Check-in', 'チェックインの確認', '確認報到', '确认签到')}
             </h3>
             <p className="mt-0.5 text-xs sm:text-sm text-slate-500">
-              {language === 'th'
-                ? 'กรอกเบอร์โต๊ะ 4 หลักที่ตรงกับรายการจองนี้'
-                : 'Enter the assigned 4-digit Desk Number for this booking.'}
+              {uiText(language, 'Enter the assigned 4-digit Desk Number for this booking.', 'กรอกเบอร์โต๊ะ 4 หลักที่ตรงกับรายการจองนี้', 'この予約に登録された4桁の座席番号を入力してください。', '請輸入此預約指定的 4 位數座位號碼。', '请输入此预订指定的 4 位数座位号。')}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 flex-shrink-0"
-            aria-label={language === 'th' ? 'ปิด' : 'Close'}
+            aria-label={uiText(language, 'Close', 'ปิด', '閉じる', '關閉', '关闭')}
           >
             <X className="h-5 w-5" />
           </button>
@@ -79,7 +76,7 @@ const CheckInValidationModal: React.FC<CheckInValidationModalProps> = ({
         <form onSubmit={handleSubmit} className="space-y-4 p-4 sm:p-5 overflow-y-auto flex-1 min-h-0">
           <div>
             <label className="mb-1.5 block text-sm font-semibold text-slate-700">
-              {language === 'th' ? 'เบอร์โต๊ะ 4 หลัก' : '4-digit Desk Number'}
+              {uiText(language, '4-digit Desk Number', 'เบอร์โต๊ะ 4 หลัก', '4桁の座席番号', '4 位數座位號碼', '4 位数座位号')}
             </label>
             <div className="relative">
               <Hash className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
@@ -91,7 +88,7 @@ const CheckInValidationModal: React.FC<CheckInValidationModalProps> = ({
                 inputMode="numeric"
                 autoFocus
                 className="w-full rounded-lg border border-slate-300 py-2.5 pl-9 pr-3 text-sm font-medium text-slate-800 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
-                placeholder={language === 'th' ? 'เช่น ####' : 'e.g. ####'}
+                placeholder={uiText(language, 'e.g. ####', 'เช่น ####', '例：####', '例如 ####', '例如 ####')}
               />
             </div>
           </div>
@@ -108,14 +105,14 @@ const CheckInValidationModal: React.FC<CheckInValidationModalProps> = ({
               onClick={onClose}
               className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
             >
-              {language === 'th' ? 'ยกเลิก' : 'Cancel'}
+              {uiText(language, 'Cancel', 'ยกเลิก', 'キャンセル', '取消', '取消')}
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
               className="flex-1 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-600 disabled:opacity-60"
             >
-              {isSubmitting ? (language === 'th' ? 'กำลังเช็คอิน...' : 'Checking in...') : (language === 'th' ? 'Check-in' : 'Check in')}
+              {isSubmitting ? (uiText(language, 'Checking in...', 'กำลังเช็คอิน...', 'チェックイン中…', '報到中…', '签到中…')) : (uiText(language, 'Check in', 'Check-in', 'チェックイン', '報到', '签到'))}
             </button>
           </div>
         </form>

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { formatDate, localeOf, type Language, uiText } from '../translations';
 import { httpsCallable } from 'firebase/functions';
 import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import { doc, getDoc } from 'firebase/firestore';
@@ -6,7 +7,7 @@ import { db, functions } from '../firebase';
 import { getPortableVerificationContext, isPortableMailApiEnabled, verifyPortableBookingToken } from '../utils/portableMailApi';
 
 interface VerifyBookingPageProps {
-  language: 'th' | 'en';
+  language: Language;
 }
 
 type VerificationState =
@@ -45,15 +46,12 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
   }, []);
 
   const formatLocal = (date: Date) => {
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    const year = date.getFullYear();
-    const time = date.toLocaleTimeString(language === 'th' ? 'th-TH' : 'en-US', {
+    const time = date.toLocaleTimeString(localeOf(language), {
       hour: '2-digit',
       minute: '2-digit',
       hour12: false,
     });
-    return `${month}/${day}/${year} ${time}`;
+    return `${formatDate(date, language)} ${time}`;
   };
 
   const verifyBooking = async (booking: VerificationBooking) => {
@@ -74,17 +72,29 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
 
       setState({
         status: 'error',
-        message: language === 'th'
-          ? isExpired
-            ? 'เลยช่วงเวลา Check-in แล้ว ระบบได้ปล่อยเวลาจองนี้กลับสู่สถานะว่าง'
-            : isTooEarly
-              ? 'ยังไม่ถึงช่วงเวลา Check-in กรุณากลับมายืนยันภายในช่วงเวลาที่กำหนด'
-              : 'ไม่สามารถยืนยันการจองได้ กรุณาตรวจสอบลิงก์หรือขออีเมลใหม่'
-          : isExpired
-            ? 'The check-in window has expired. This booking has been released.'
-            : isTooEarly
-              ? 'Check-in is not available yet. Please return during the allowed check-in window.'
-              : message || 'Booking verification failed. Check the link or request a new email.',
+        message: isExpired
+          ? uiText(language,
+            'The check-in window has expired. This booking has been released.',
+            'เลยช่วงเวลา Check-in แล้ว ระบบได้ปล่อยเวลาจองนี้กลับสู่สถานะว่าง',
+            'チェックイン可能時間を過ぎたため、この予約は解放されました。',
+            '已超過報到時段，此預約時段已釋出。',
+            '已超过签到时段，此预订时段已释放。',
+          )
+          : isTooEarly
+            ? uiText(language,
+              'Check-in is not available yet. Please return during the allowed check-in window.',
+              'ยังไม่ถึงช่วงเวลา Check-in กรุณากลับมายืนยันภายในช่วงเวลาที่กำหนด',
+              'まだチェックインできません。受付時間内にもう一度お試しください。',
+              '尚未開放報到，請於指定時段返回辦理。',
+              '尚未开放签到，请在指定时段返回办理。',
+            )
+            : uiText(language,
+            message || 'Booking verification failed. Check the link or request a new email.',
+            'ไม่สามารถยืนยันการจองได้ กรุณาตรวจสอบลิงก์หรือขออีเมลใหม่',
+            '予約を確認できませんでした。リンクを確認するか、新しいメールをリクエストしてください。',
+            '無法驗證預約。請檢查連結或要求重新傳送電子郵件。',
+            '无法验证预订。请检查链接或申请重新发送邮件。',
+          ),
       });
     }
   };
@@ -96,9 +106,7 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
       if (!bookingId || !token) {
         setState({
           status: 'error',
-          message: language === 'th'
-            ? 'ลิงก์ยืนยันไม่สมบูรณ์'
-            : 'The verification link is missing required data.',
+          message: uiText(language, 'The verification link is missing required data.', 'ลิงก์ยืนยันไม่สมบูรณ์', '確認リンクに必要な情報がありません。', '驗證連結缺少必要資料。', '验证链接缺少必要信息。'),
         });
         return;
       }
@@ -117,7 +125,7 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
           if (!startTime || !endTime) {
             setState({
               status: 'error',
-              message: language === 'th' ? 'à¸‚à¹‰à¸­à¸¡à¸¹à¸¥à¹€à¸§à¸¥à¸²à¸ˆà¸­à¸‡à¹„à¸¡à¹ˆà¸–à¸¹à¸à¸•à¹‰à¸­à¸‡' : 'The booking time data is invalid.',
+              message: uiText(language, 'The booking time data is invalid.', 'ข้อมูลเวลาจองไม่ถูกต้อง', '予約時刻のデータが無効です。', '預約時間資料無效。', '预订时间数据无效。'),
             });
             return;
           }
@@ -130,7 +138,7 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
           if (data.status === 'REJECTED' || data.status === 'NO_SHOW' || data.status === 'MISSED_CHECK_IN') {
             setState({
               status: 'error',
-              message: language === 'th' ? 'à¸£à¸²à¸¢à¸à¸²à¸£à¸ˆà¸­à¸‡à¸™à¸µà¹‰à¹„à¸¡à¹ˆà¸ªà¸²à¸¡à¸²à¸£à¸–à¸¢à¸·à¸™à¸¢à¸±à¸™à¹„à¸”à¹‰à¹à¸¥à¹‰à¸§' : 'This booking can no longer be verified.',
+              message: uiText(language, 'This booking can no longer be verified.', 'รายการจองนี้ไม่สามารถยืนยันได้แล้ว', 'この予約はもう確認できません。', '此預約已無法驗證。', '此预订已无法验证。'),
             });
             return;
           }
@@ -155,9 +163,7 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
         if (!snap.exists()) {
           setState({
             status: 'error',
-            message: language === 'th'
-              ? 'ไม่พบรายการจองนี้ หรือรายการนี้ถูกปล่อยกลับเป็นเวลาว่างแล้ว'
-              : 'This booking was not found or has already been released.',
+            message: uiText(language, 'This booking was not found or has already been released.', 'ไม่พบรายการจองนี้ หรือรายการนี้ถูกปล่อยกลับเป็นเวลาว่างแล้ว', '予約が見つからないか、すでに解放されています。', '找不到此預約，或其時段已釋出。', '找不到此预订，或其时段已释放。'),
           });
           return;
         }
@@ -173,9 +179,7 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
         if (!startTime || !endTime) {
           setState({
             status: 'error',
-            message: language === 'th'
-              ? 'ข้อมูลเวลาจองไม่ถูกต้อง'
-              : 'The booking time data is invalid.',
+            message: uiText(language, 'The booking time data is invalid.', 'ข้อมูลเวลาจองไม่ถูกต้อง', '予約時刻のデータが無効です。', '預約時間資料無效。', '预订时间数据无效。'),
           });
           return;
         }
@@ -192,9 +196,7 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
         if (data.status === 'REJECTED' || data.status === 'NO_SHOW' || data.status === 'MISSED_CHECK_IN') {
           setState({
             status: 'error',
-            message: language === 'th'
-              ? 'รายการจองนี้ไม่สามารถยืนยันได้แล้ว'
-              : 'This booking can no longer be verified.',
+            message: uiText(language, 'This booking can no longer be verified.', 'รายการจองนี้ไม่สามารถยืนยันได้แล้ว', 'この予約はもう確認できません。', '此預約已無法驗證。', '此预订已无法验证。'),
           });
           return;
         }
@@ -215,9 +217,13 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
         const message = error instanceof Error ? error.message : String(error);
         setState({
           status: 'error',
-          message: language === 'th'
-            ? 'ไม่สามารถยืนยันการจองได้ กรุณาตรวจสอบลิงก์หรือขออีเมลใหม่'
-            : message || 'Booking verification failed. Check the link or request a new email.',
+          message: uiText(language,
+            message || 'Booking verification failed. Check the link or request a new email.',
+            'ไม่สามารถยืนยันการจองได้ กรุณาตรวจสอบลิงก์หรือขออีเมลใหม่',
+            '予約を確認できませんでした。リンクを確認するか、新しいメールをリクエストしてください。',
+            '無法驗證預約。請檢查連結或要求重新傳送電子郵件。',
+            '无法验证预订。请检查链接或申请重新发送邮件。',
+          ),
         });
       }
     };
@@ -249,7 +255,7 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
           <div className="flex flex-col items-center text-center">
             <Loader2 className="h-10 w-10 animate-spin text-brand-500" />
             <h1 className="mt-4 text-xl font-bold text-slate-900">
-              {language === 'th' ? 'กำลังตรวจสอบรายการจอง' : 'Checking booking'}
+              {uiText(language, 'Checking booking', 'กำลังตรวจสอบรายการจอง', '予約を確認中', '正在檢查預約', '正在检查预订')}
             </h1>
           </div>
         )}
@@ -262,24 +268,24 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
             <div className="flex flex-col items-center text-center">
               <CheckCircle2 className={`h-12 w-12 ${canVerify ? 'text-emerald-500' : 'text-slate-300'}`} />
               <h1 className="mt-4 text-xl font-bold text-slate-900">
-                {language === 'th' ? 'Verify Email / Check-in' : 'Verify Email / Check in'}
+                {uiText(language, 'Verify Email / Check in', 'Verify Email / Check-in', 'メール確認・チェックイン', '驗證電子郵件／報到', '验证电子邮件／签到')}
               </h1>
               {booking.title && (
                 <p className="mt-2 text-sm font-semibold text-slate-600">{booking.title}</p>
               )}
               <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-left text-xs font-semibold text-slate-600">
                 {booking.emailScheduledAt && (
-                  <div>{language === 'th' ? 'อีเมลยืนยันจะถูกส่งเวลา' : 'Verification email is scheduled for'}: {formatLocal(booking.emailScheduledAt)}</div>
+                  <div>{uiText(language, 'Verification email is scheduled for', 'อีเมลยืนยันจะถูกส่งเวลา', '確認メールの送信予定', '驗證電子郵件預定傳送時間', '验证邮件预计发送时间')}: {formatLocal(booking.emailScheduledAt)}</div>
                 )}
-                <div>{language === 'th' ? 'เวลาเริ่มจอง' : 'Booking starts'}: {formatLocal(booking.startTime)}</div>
-                <div>{language === 'th' ? 'ช่วงเวลา Check-in' : 'Check-in window'}: {formatLocal(booking.windowStart)} - {formatLocal(booking.windowEnd)}</div>
+                <div>{uiText(language, 'Booking starts', 'เวลาเริ่มจอง', '予約開始時刻', '預約開始時間', '预订开始时间')}: {formatLocal(booking.startTime)}</div>
+                <div>{uiText(language, 'Check-in window', 'ช่วงเวลา Check-in', 'チェックイン可能時間', '可報到時段', '可签到时段')}: {formatLocal(booking.windowStart)} - {formatLocal(booking.windowEnd)}</div>
               </div>
               <p className="mt-3 text-sm text-slate-500">
                 {canVerify
-                  ? (language === 'th' ? 'ขณะนี้สามารถยืนยันและ Check-in ได้' : 'You can verify and check in now.')
+                  ? (uiText(language, 'You can verify and check in now.', 'ขณะนี้สามารถยืนยันและ Check-in ได้', '確認とチェックインができます。', '現在可以驗證並報到。', '现在可以验证并签到。'))
                   : isTooEarly
-                    ? (language === 'th' ? 'ยังไม่ถึงช่วงเวลา Check-in ปุ่มจะใช้งานได้เมื่อถึงเวลาที่กำหนด' : 'Check-in is not available yet. The button will enable during the allowed window.')
-                    : (language === 'th' ? 'เลยช่วงเวลา Check-in แล้ว' : 'The check-in window has expired.')}
+                    ? (uiText(language, 'Check-in is not available yet. The button will enable during the allowed window.', 'ยังไม่ถึงช่วงเวลา Check-in ปุ่มจะใช้งานได้เมื่อถึงเวลาที่กำหนด', 'まだチェックインできません。受付時間になるとボタンを押せるようになります。', '尚未開放報到，按鈕將於開放時段啟用。', '尚未开放签到，按钮将在开放时段启用。'))
+                    : (uiText(language, 'The check-in window has expired.', 'เลยช่วงเวลา Check-in แล้ว', 'チェックイン可能時間を過ぎました。', '已超過報到時段。', '已超过签到时段。'))}
               </p>
               <button
                 type="button"
@@ -288,8 +294,8 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
                 className="mt-5 w-full rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
               >
                 {state.status === 'submitting'
-                  ? (language === 'th' ? 'กำลังยืนยัน...' : 'Verifying...')
-                  : (language === 'th' ? 'Verify Email / Check-in' : 'Verify Email / Check in')}
+                  ? (uiText(language, 'Verifying...', 'กำลังยืนยัน...', '確認中…', '驗證中…', '验证中…'))
+                  : (uiText(language, 'Verify Email / Check in', 'Verify Email / Check-in', 'メール確認・チェックイン', '驗證電子郵件／報到', '验证电子邮件／签到'))}
               </button>
             </div>
           );
@@ -300,16 +306,14 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
             <CheckCircle2 className="h-12 w-12 text-emerald-500" />
             <h1 className="mt-4 text-xl font-bold text-slate-900">
               {state.alreadyVerified
-                ? (language === 'th' ? 'ยืนยันการจองนี้แล้ว' : 'You already verified this booking')
-                : (language === 'th' ? 'ยืนยันการจองสำเร็จ' : 'Booking verified')}
+                ? (uiText(language, 'You already verified this booking', 'ยืนยันการจองนี้แล้ว', 'この予約は確認済みです', '此預約已驗證', '此预订已验证'))
+                : (uiText(language, 'Booking verified', 'ยืนยันการจองสำเร็จ', '予約を確認しました', '預約已驗證', '预订已验证'))}
             </h1>
             {state.title && (
               <p className="mt-2 text-sm font-semibold text-slate-600">{state.title}</p>
             )}
             <p className="mt-3 text-sm text-slate-500">
-              {language === 'th'
-                ? 'ระบบได้บันทึกเวลาเข้าใช้งานห้องเรียบร้อยแล้ว'
-                : 'The room check-in time has been recorded.'}
+              {uiText(language, 'The room check-in time has been recorded.', 'ระบบได้บันทึกเวลาเข้าใช้งานห้องเรียบร้อยแล้ว', '会議室へのチェックイン時刻を記録しました。', '已記錄會議室報到時間。', '已记录会议室签到时间。')}
             </p>
           </div>
         )}
@@ -318,7 +322,7 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
           <div className="flex flex-col items-center text-center">
             <AlertCircle className="h-12 w-12 text-rose-500" />
             <h1 className="mt-4 text-xl font-bold text-slate-900">
-              {language === 'th' ? 'ยืนยันไม่สำเร็จ' : 'Verification failed'}
+              {uiText(language, 'Verification failed', 'ยืนยันไม่สำเร็จ', '確認できませんでした', '驗證失敗', '验证失败')}
             </h1>
             <p className="mt-3 text-sm text-slate-500">{state.message}</p>
           </div>
@@ -329,7 +333,7 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
           onClick={goHome}
           className="mt-6 w-full rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600"
         >
-          {language === 'th' ? 'กลับหน้าแรก' : 'Back to TOKIN Smart Room'}
+          {uiText(language, 'Back to TOKIN Smart Room', 'กลับหน้าแรก', 'TOKIN Smart Room に戻る', '返回 TOKIN Smart Room', '返回 TOKIN Smart Room')}
         </button>
       </section>
     </main>

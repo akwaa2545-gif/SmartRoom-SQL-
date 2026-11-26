@@ -1,4 +1,5 @@
 import { Booking, BookingStatus, Room } from "../types";
+import { type Language, uiText } from '../translations';
 import { PortableLeaderboardEntry } from "./portableMailApi";
 
 export type LeaderboardPeriod = "current_month" | "last_month" | "all_time";
@@ -39,7 +40,7 @@ export interface DepartmentLeaderboardItem {
 
 export interface LeaderboardStatsSummary {
   period: LeaderboardPeriod;
-  periodLabel: { th: string; en: string };
+  periodLabel: Record<Language, string>;
   totalHours: number;
   totalMinutes: number;
   totalBookings: number;
@@ -54,17 +55,15 @@ export interface LeaderboardStatsSummary {
 
 export const formatDurationHours = (
   minutes: number,
-  language: "th" | "en" = "th",
+  language: Language = "th",
 ): string => {
   const safeMinutes = Math.max(0, Math.round(minutes));
   const hours = Math.floor(safeMinutes / 60);
   const remaining = safeMinutes % 60;
-  if (language === "th") {
-    if (hours === 0) return `${remaining} นาที`;
-    return remaining ? `${hours} ชม. ${remaining} นาที` : `${hours} ชม.`;
-  }
-  if (hours === 0) return `${remaining}m`;
-  return remaining ? `${hours}h ${remaining}m` : `${hours}h`;
+  const hourText = uiText(language, `${hours}h`, `${hours} ชม.`, `${hours}時間`, `${hours} 小時`, `${hours} 小时`);
+  const minuteText = uiText(language, `${remaining}m`, `${remaining} นาที`, `${remaining}分`, `${remaining} 分鐘`, `${remaining} 分钟`);
+  if (hours === 0) return minuteText;
+  return remaining ? `${hourText}${language === "ja-JP" ? "" : " "}${minuteText}` : hourText;
 };
 
 export const getMonthDateRange = (
@@ -111,20 +110,11 @@ export const calculateLeaderboardStats = (
 ): LeaderboardStatsSummary => {
   const { start, end } = getMonthDateRange(period, now);
 
-  const periodLabel = {
-    th:
-      period === "current_month"
-        ? "ประจำเดือนนี้"
-        : period === "last_month"
-          ? "ประจำเดือนที่แล้ว"
-          : "ข้อมูลสะสมทั้งหมด",
-    en:
-      period === "current_month"
-        ? "This Month"
-        : period === "last_month"
-          ? "Last Month"
-          : "All-Time",
-  };
+  const periodLabel: Record<Language, string> = {
+    current_month: { en: "This Month", th: "ประจำเดือนนี้", "ja-JP": "今月", "zh-TW": "本月", "zh-CN": "本月" },
+    last_month: { en: "Last Month", th: "ประจำเดือนที่แล้ว", "ja-JP": "先月", "zh-TW": "上個月", "zh-CN": "上个月" },
+    all_time: { en: "All-Time", th: "ข้อมูลสะสมทั้งหมด", "ja-JP": "全期間", "zh-TW": "全部期間", "zh-CN": "全部时段" },
+  }[period];
 
   // Filter valid bookings in date range
   const filteredBookings = bookings.filter((b) => {
@@ -415,17 +405,15 @@ export interface LeaderboardHonorInfo {
 
 export const getLeaderboardHonorInfo = (
   rank?: number,
-  language: "th" | "en" = "th",
+  language: Language = "th",
 ): LeaderboardHonorInfo | null => {
   if (rank === 1) {
     return {
       rank: 1,
       title:
-        language === "th"
-          ? "King of Meeting (ราชาการประชุม)"
-          : "King of Meeting",
-      shortTitle: "King of Meeting",
-      badgeLabel: "👑 King of Meeting",
+        uiText(language, "King of Meeting", "King of Meeting (ราชาการประชุม)", '会議王', '會議之王', '会议之王'),
+      shortTitle: uiText(language, "King of Meeting", "King of Meeting", "会議王", "會議之王", "会议之王"),
+      badgeLabel: uiText(language, "👑 King of Meeting", "👑 King of Meeting", "👑 会議王", "👑 會議之王", "👑 会议之王"),
       badgeClass:
         "!bg-gradient-to-r !from-amber-500 !via-yellow-400 !to-amber-500 !text-slate-950 !border-amber-300 shadow-md shadow-amber-500/30 font-black tracking-tight",
       frameClass: "booking-frame-king-gold",
@@ -438,11 +426,9 @@ export const getLeaderboardHonorInfo = (
     return {
       rank: 2,
       title:
-        language === "th"
-          ? "Master of Meeting (ยอดนักประชุม)"
-          : "Master of Meeting",
-      shortTitle: "Master of Meeting",
-      badgeLabel: "🥈 Master of Meeting",
+        uiText(language, "Master of Meeting", "Master of Meeting (ยอดนักประชุม)", '会議の達人', '會議大師', '会议大师'),
+      shortTitle: uiText(language, "Master of Meeting", "Master of Meeting", "会議の達人", "會議大師", "会议大师"),
+      badgeLabel: uiText(language, "🥈 Master of Meeting", "🥈 Master of Meeting", "🥈 会議の達人", "🥈 會議大師", "🥈 会议大师"),
       badgeClass:
         "!bg-gradient-to-r !from-slate-400 !via-slate-200 !to-slate-400 !text-slate-900 !border-slate-300 shadow-md shadow-slate-400/30 font-black tracking-tight",
       frameClass: "booking-frame-master-silver",
@@ -455,11 +441,9 @@ export const getLeaderboardHonorInfo = (
     return {
       rank: 3,
       title:
-        language === "th"
-          ? "Champion of Meeting (แชมป์เปี้ยนการประชุม)"
-          : "Champion of Meeting",
-      shortTitle: "Champion of Meeting",
-      badgeLabel: "🥉 Champion of Meeting",
+        uiText(language, "Champion of Meeting", "Champion of Meeting (แชมป์เปี้ยนการประชุม)", '会議のチャンピオン', '會議冠軍', '会议冠军'),
+      shortTitle: uiText(language, "Champion of Meeting", "Champion of Meeting", "会議のチャンピオン", "會議冠軍", "会议冠军"),
+      badgeLabel: uiText(language, "🥉 Champion of Meeting", "🥉 Champion of Meeting", "🥉 会議のチャンピオン", "🥉 會議冠軍", "🥉 会议冠军"),
       badgeClass:
         "!bg-gradient-to-r !from-amber-700 !via-orange-500 !to-amber-600 !text-white !border-orange-300 shadow-md shadow-orange-500/30 font-black tracking-tight",
       frameClass: "booking-frame-champion-bronze",
@@ -472,11 +456,9 @@ export const getLeaderboardHonorInfo = (
     return {
       rank: 4,
       title:
-        language === "th"
-          ? "Elite of Meeting (นักประชุมระดับแนวหน้า)"
-          : "Elite of Meeting",
-      shortTitle: "Elite of Meeting",
-      badgeLabel: "🎖️ Elite of Meeting",
+        uiText(language, "Elite of Meeting", "Elite of Meeting (นักประชุมระดับแนวหน้า)", '会議のエリート', '會議菁英', '会议精英'),
+      shortTitle: uiText(language, "Elite of Meeting", "Elite of Meeting", "会議のエリート", "會議菁英", "会议精英"),
+      badgeLabel: uiText(language, "🎖️ Elite of Meeting", "🎖️ Elite of Meeting", "🎖️ 会議のエリート", "🎖️ 會議菁英", "🎖️ 会议精英"),
       badgeClass:
         "!bg-gradient-to-r !from-teal-600 !to-emerald-600 !text-white !border-teal-300 shadow-sm font-extrabold tracking-tight",
       frameClass: "booking-frame-top4-teal",
@@ -489,11 +471,9 @@ export const getLeaderboardHonorInfo = (
     return {
       rank: 5,
       title:
-        language === "th"
-          ? "Star of Meeting (ดาวเด่นการประชุม)"
-          : "Star of Meeting",
-      shortTitle: "Star of Meeting",
-      badgeLabel: "⭐ Star of Meeting",
+        uiText(language, "Star of Meeting", "Star of Meeting (ดาวเด่นการประชุม)", '会議のスター', '會議之星', '会议之星'),
+      shortTitle: uiText(language, "Star of Meeting", "Star of Meeting", "会議のスター", "會議之星", "会议之星"),
+      badgeLabel: uiText(language, "⭐ Star of Meeting", "⭐ Star of Meeting", "⭐ 会議のスター", "⭐ 會議之星", "⭐ 会议之星"),
       badgeClass:
         "!bg-gradient-to-r !from-indigo-600 !to-blue-600 !text-white !border-indigo-300 shadow-sm font-extrabold tracking-tight",
       frameClass: "booking-frame-top5-indigo",

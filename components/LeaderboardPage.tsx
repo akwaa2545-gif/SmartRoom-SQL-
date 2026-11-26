@@ -3,14 +3,14 @@ import { Crown, Trophy, Medal, Sparkles, Building2, Users, Calendar, ArrowLeft, 
 import { Booking, Room } from '../types';
 import { getPortableLeaderboard, isPortableMailApiEnabled, PortableLeaderboard } from '../utils/portableMailApi';
 import { calculateLeaderboardStats, formatDurationHours, LeaderboardPeriod, getLeaderboardHonorInfo } from '../utils/leaderboardStats';
-import { formatDepartment } from '../translations';
+import { formatDepartment, type Language, uiText } from '../translations';
 import { getBookingDepartmentBadgeClass } from '../bookingVisualStyles';
 import { DEPARTMENTS } from '../constants';
 import { MascotAssignments, getMascotOption, normalizeMascotEmail } from '../utils/mascots';
 import MascotIcon from './MascotIcon';
 
 interface LeaderboardPageProps {
-  language: 'th' | 'en';
+  language: Language;
   bookings?: Booking[];
   rooms?: Room[];
   mascotAssignments?: MascotAssignments;
@@ -67,32 +67,32 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
   }, [bookings, rooms, period, leaderboardApi]);
 
   const t = {
-    backToDashboard: language === 'th' ? 'กลับไปยังหน้าแดชบอร์ด' : 'Back to Dashboard',
-    title: language === 'th' ? 'ทำเนียบการใช้งานห้องประชุม' : 'SmartRoom Usage Leaderboard',
-    subtitle: language === 'th' ? 'สถิติการใช้งานห้องประชุม และการจัดอันดับผู้ใช้งานและห้องประชุมประจำองค์กร' : 'Comprehensive room analytics, top organizers, and room utilization rankings',
-    thisMonth: language === 'th' ? 'ประจำเดือนนี้' : 'This Month',
-    lastMonth: language === 'th' ? 'เดือนที่แล้ว' : 'Last Month',
-    allTime: language === 'th' ? 'ข้อมูลสะสมทั้งหมด' : 'All-Time',
-    totalHoursCard: language === 'th' ? 'ชั่วโมงการใช้งานรวม' : 'Total Hours Booked',
-    topUserCard: language === 'th' ? 'ผู้ใช้งานอันดับ 1' : 'Top Organizer',
-    topRoomCard: language === 'th' ? 'ห้องที่ถูกใช้งานมากที่สุด' : 'Most Popular Room',
-    topDeptCard: language === 'th' ? 'แผนกที่มีการจองสูงสุด' : 'Leading Department',
-    usersTab: language === 'th' ? '🏆 อันดับผู้ใช้งาน (Top 20)' : '🏆 Top 20 Organizers',
-    roomsTab: language === 'th' ? '🏢 ห้องยอดนิยม (Top 20)' : '🏢 Top 20 Popular Rooms',
-    departmentsTab: language === 'th' ? '📊 สัดส่วนตามแผนก (Top 20)' : '📊 Top 20 By Department',
-    searchPlaceholder: language === 'th' ? 'ค้นหาชื่อผู้จอง หรือ แผนก...' : 'Search organizer name or department...',
-    allDepartments: language === 'th' ? 'ทุกแผนก' : 'All Departments',
-    rankHeader: language === 'th' ? 'อันดับ' : 'Rank',
-    userHeader: language === 'th' ? 'ผู้ใช้งาน / แผนก' : 'Organizer / Department',
-    bookingsHeader: language === 'th' ? 'จำนวนการจอง' : 'Bookings',
-    complianceHeader: language === 'th' ? 'อัตราเช็คอิน' : 'Check-in Rate',
-    durationHeader: language === 'th' ? 'เวลาใช้งานรวม' : 'Total Time',
-    roomHeader: language === 'th' ? 'ห้องประชุม' : 'Room',
-    occupancyHeader: language === 'th' ? 'อัตราการใช้ห้อง' : 'Occupancy Rate',
-    noData: language === 'th' ? 'ไม่พบข้อมูลการจองในช่วงเวลานี้' : 'No booking data recorded in this period',
-    liveUpdate: language === 'th' ? 'อัปเดตอัตโนมัติแบบเรียลไทม์' : 'Live Real-time Analytics',
-    championBadge: language === 'th' ? '👑 แชมป์ประจำเดือน' : '👑 Monthly Champion',
-    meetings: language === 'th' ? 'การประชุม' : 'meetings',
+    backToDashboard: uiText(language, 'Back to Dashboard', 'กลับไปยังหน้าแดชบอร์ด', 'ダッシュボードに戻る', '返回儀表板', '返回仪表盘'),
+    title: uiText(language, 'SmartRoom Usage Leaderboard', 'ทำเนียบการใช้งานห้องประชุม', 'SmartRoom 利用ランキング', 'SmartRoom 使用排行榜', 'SmartRoom 使用排行榜'),
+    subtitle: uiText(language, 'Comprehensive room analytics, top organizers, and room utilization rankings', 'สถิติการใช้งานห้องประชุม และการจัดอันดับผู้ใช้งานและห้องประชุมประจำองค์กร', '会議室の利用状況、予約者と会議室のランキング', '會議室使用分析、預約人排名與會議室使用率排名', '会议室使用分析、预订人排名与会议室使用率排名'),
+    thisMonth: uiText(language, 'This Month', 'ประจำเดือนนี้', '今月', '本月', '本月'),
+    lastMonth: uiText(language, 'Last Month', 'เดือนที่แล้ว', '先月', '上個月', '上个月'),
+    allTime: uiText(language, 'All-Time', 'ข้อมูลสะสมทั้งหมด', '全期間', '全部期間', '全部时段'),
+    totalHoursCard: uiText(language, 'Total Hours Booked', 'ชั่วโมงการใช้งานรวม', '総予約時間', '預約總時數', '预订总时长'),
+    topUserCard: uiText(language, 'Top Organizer', 'ผู้ใช้งานอันดับ 1', '予約者1位', '預約人第一名', '预订人第一名'),
+    topRoomCard: uiText(language, 'Most Popular Room', 'ห้องที่ถูกใช้งานมากที่สุด', '最も利用された会議室', '最熱門會議室', '最热门会议室'),
+    topDeptCard: uiText(language, 'Leading Department', 'แผนกที่มีการจองสูงสุด', '予約数1位の部署', '預約最多的部門', '预订最多的部门'),
+    usersTab: uiText(language, '🏆 Top 20 Organizers', '🏆 อันดับผู้ใช้งาน (Top 20)', '🏆 予約者 上位20名', '🏆 前 20 名預約人', '🏆 前 20 名预订人'),
+    roomsTab: uiText(language, '🏢 Top 20 Popular Rooms', '🏢 ห้องยอดนิยม (Top 20)', '🏢 会議室 上位20室', '🏢 前 20 間熱門會議室', '🏢 前 20 间热门会议室'),
+    departmentsTab: uiText(language, '📊 Top 20 By Department', '📊 สัดส่วนตามแผนก (Top 20)', '📊 部署 上位20件', '📊 前 20 個部門', '📊 前 20 个部门'),
+    searchPlaceholder: uiText(language, 'Search organizer name or department...', 'ค้นหาชื่อผู้จอง หรือ แผนก...', '予約者名または部署で検索…', '搜尋預約人姓名或部門…', '搜索预订人姓名或部门…'),
+    allDepartments: uiText(language, 'All Departments', 'ทุกแผนก', 'すべての部署', '所有部門', '所有部门'),
+    rankHeader: uiText(language, 'Rank', 'อันดับ', '順位', '排名', '排名'),
+    userHeader: uiText(language, 'Organizer / Department', 'ผู้ใช้งาน / แผนก', '予約者／部署', '預約人／部門', '预订人／部门'),
+    bookingsHeader: uiText(language, 'Bookings', 'จำนวนการจอง', '予約件数', '預約次數', '预订次数'),
+    complianceHeader: uiText(language, 'Check-in Rate', 'อัตราเช็คอิน', 'チェックイン率', '報到率', '签到率'),
+    durationHeader: uiText(language, 'Total Time', 'เวลาใช้งานรวม', '合計時間', '使用總時數', '使用总时长'),
+    roomHeader: uiText(language, 'Room', 'ห้องประชุม', '会議室', '會議室', '会议室'),
+    occupancyHeader: uiText(language, 'Occupancy Rate', 'อัตราการใช้ห้อง', '利用率', '使用率', '使用率'),
+    noData: uiText(language, 'No booking data recorded in this period', 'ไม่พบข้อมูลการจองในช่วงเวลานี้', 'この期間の予約データはありません', '此期間無預約資料', '此期间无预订数据'),
+    liveUpdate: uiText(language, 'Live Real-time Analytics', 'อัปเดตอัตโนมัติแบบเรียลไทม์', 'リアルタイムで更新', '即時更新統計', '实时更新统计'),
+    championBadge: uiText(language, '👑 Monthly Champion', '👑 แชมป์ประจำเดือน', '👑 月間チャンピオン', '👑 本月冠軍', '👑 本月冠军'),
+    meetings: uiText(language, 'meetings', 'การประชุม', '件の会議', '場會議', '场会议'),
   };
 
   const filteredUsers = useMemo(() => {
@@ -200,10 +200,10 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-2xl font-black text-slate-950">{stats.totalHours}</span>
-            <span className="text-xs font-bold text-slate-500">{language === 'th' ? 'ชั่วโมง' : 'hours'}</span>
+            <span className="text-xs font-bold text-slate-500">{uiText(language, 'hours', 'ชั่วโมง', '時間', '小時', '小时')}</span>
           </div>
           <p className="mt-1 text-[11px] font-semibold text-slate-500">
-            {stats.totalBookings} {t.meetings} • {stats.activeUsersCount} {language === 'th' ? 'ผู้ใช้งาน' : 'active users'}
+            {stats.totalBookings} {t.meetings} • {stats.activeUsersCount} {uiText(language, 'active users', 'ผู้ใช้งาน', '人の利用者', '位使用者', '位用户')}
           </p>
         </div>
 
@@ -220,7 +220,7 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
               {stats.topUser?.name || '-'}
             </p>
             <p className="text-[11px] font-bold text-orange-800 mt-0.5">
-              {stats.topUser ? `${stats.topUser.totalHours}h (${stats.topUser.totalBookings} ${t.meetings})` : '-'}
+              {stats.topUser ? `${uiText(language, `${stats.topUser.totalHours}h`, `${stats.topUser.totalHours}h`, `${stats.topUser.totalHours}時間`, `${stats.topUser.totalHours} 小時`, `${stats.topUser.totalHours} 小时`)} (${stats.topUser.totalBookings} ${t.meetings})` : '-'}
             </p>
           </div>
         </div>
@@ -238,7 +238,7 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
               {stats.topRoom?.roomName || '-'}
             </p>
             <p className="text-[11px] font-bold text-blue-800 mt-0.5">
-              {stats.topRoom ? `${stats.topRoom.totalHours}h • ${stats.topRoom.utilizationRate}% ${t.occupancyHeader}` : '-'}
+              {stats.topRoom ? `${uiText(language, `${stats.topRoom.totalHours}h`, `${stats.topRoom.totalHours}h`, `${stats.topRoom.totalHours}時間`, `${stats.topRoom.totalHours} 小時`, `${stats.topRoom.totalHours} 小时`)} • ${stats.topRoom.utilizationRate}% ${t.occupancyHeader}` : '-'}
             </p>
           </div>
         </div>
@@ -253,10 +253,10 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
           </div>
           <div className="mt-3">
             <p className="text-lg font-black text-slate-950 truncate" title={stats.topDepartment?.department || '-'}>
-              {stats.topDepartment ? formatDepartment(stats.topDepartment.department, language) : '-'}
+              {stats.topDepartment ? formatDepartment(stats.topDepartment.department) : '-'}
             </p>
             <p className="text-[11px] font-bold text-teal-800 mt-0.5">
-              {stats.topDepartment ? `${stats.topDepartment.totalHours}h • ${stats.topDepartment.percentageShare}% ${language === 'th' ? 'ของทั้งหมด' : 'share'}` : '-'}
+              {stats.topDepartment ? `${uiText(language, `${stats.topDepartment.totalHours}h`, `${stats.topDepartment.totalHours}h`, `${stats.topDepartment.totalHours}時間`, `${stats.topDepartment.totalHours} 小時`, `${stats.topDepartment.totalHours} 小时`)} • ${stats.topDepartment.percentageShare}% ${uiText(language, 'share', 'ของทั้งหมด', 'の割合', '的占比', '的占比')}` : '-'}
             </p>
           </div>
         </div>
@@ -271,7 +271,7 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
           <div className="space-y-2 min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <span className="text-xs font-black text-amber-950 uppercase tracking-wider">
-                {language === 'th' ? 'เกร็ดความรู้รางวัลเกียรติยศประจำเดือน' : 'Monthly Honor Rewards'}
+                {uiText(language, 'Monthly Honor Rewards', 'เกร็ดความรู้รางวัลเกียรติยศประจำเดือน', '月間表彰', '每月榮譽獎勵', '每月荣誉奖励')}
               </span>
               <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-500"></span>
             </div>
@@ -279,20 +279,18 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
               <div className="flex items-start gap-2.5 bg-white/90 border border-amber-100/80 rounded-xl p-2.5 shadow-2xs">
                 <span className="text-lg shrink-0 select-none">👑</span>
                 <div className="text-[11.5px] font-semibold text-slate-700 leading-snug">
-                  {language === 'th' ? (
-                    <>ใครที่มีชั่วโมงการใช้งานห้องประชุมสูงสุดในเดือนนั้น จะได้รับ<strong className="text-amber-800 font-black">เหรียญและตำแหน่งเกียรติยศ</strong> (King, Master, Champion, Elite, Star) ประดับบนการ์ดจอง</>
-                  ) : (
-                    <>Top room users with the highest monthly meeting hours earn prestigious <strong className="text-amber-800 font-black">Honor Medals & Titles</strong> (King, Master, Champion) on their bookings.</>
-                  )}
+                  {uiText(language, 'Top room users with the highest monthly meeting hours earn prestigious ', 'ใครที่มีชั่วโมงการใช้งานห้องประชุมสูงสุดในเดือนนั้น จะได้รับ', '月間の会議室利用時間が最も長い利用者の予約には、', '每月會議室使用時數最高的使用者，其預約將顯示', '每月会议室使用时长最高的用户，其预订将显示')}<strong className="text-amber-800 font-black">{uiText(language, 'Honor Medals & Titles', 'เหรียญและตำแหน่งเกียรติยศ', 'メダルと称号', '榮譽獎章與稱號', '荣誉奖章与称号')}</strong>{uiText(language, ' (King, Master, Champion) on their bookings.', ' (King, Master, Champion, Elite, Star) ประดับบนการ์ดจอง', '（King、Master、Champion）が表示されます。', '（King、Master、Champion）。', '（King、Master、Champion）。')}
                 </div>
               </div>
               <div className="flex items-start gap-2.5 bg-white/90 border border-amber-100/80 rounded-xl p-2.5 shadow-2xs">
                 <span className="text-lg shrink-0 select-none">🎯</span>
                 <div className="text-[11.5px] font-semibold text-slate-700 leading-snug">
-                  {language === 'th' ? (
-                    <>ผู้ใช้ที่มีการจองและยืนยันแล้วสูงสุด 5 อันดับประจำเดือน จะได้รับมาสคอตอัตโนมัติตามอันดับ: King Cat, Bunny, Pig, Penguin และ Panda ผู้ดูแลระบบสามารถกำหนดมาสคอตอื่นแทนได้</>
-                  ) : (
-                    <>The monthly top five verified bookers automatically receive a rank mascot: King Cat, Bunny, Pig, Penguin, then Panda. An administrator can assign a different mascot at any time.</>
+                  {uiText(language,
+                    'The monthly top five verified bookers automatically receive a rank mascot: King Cat, Bunny, Pig, Penguin, then Panda. An administrator can assign a different mascot at any time.',
+                    'ผู้ใช้ที่มีการจองและยืนยันแล้วสูงสุด 5 อันดับประจำเดือน จะได้รับมาสคอตอัตโนมัติตามอันดับ: King Cat, Bunny, Pig, Penguin และ Panda ผู้ดูแลระบบสามารถกำหนดมาสคอตอื่นแทนได้',
+                    '毎月、確認済みの予約が上位5位に入った予約者には、順位に応じて King Cat、Bunny、Pig、Penguin、Panda のマスコットが自動で割り当てられます。管理者は別のマスコットに変更できます。',
+                    '每月已驗證預約排名前五名的預約人，依序自動獲得 King Cat、Bunny、Pig、Penguin 與 Panda 吉祥物。管理員可另行指派其他吉祥物。',
+                    '每月已验证预订排名前五的预订人，依次自动获得 King Cat、Bunny、Pig、Penguin 和 Panda 吉祥物。管理员可以另行分配其他吉祥物。',
                   )}
                 </div>
               </div>
@@ -309,7 +307,7 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
               <Sparkles className="h-3.5 w-3.5 text-amber-600" />
               <span>{t.championBadge}</span>
             </span>
-            <h2 className="text-lg font-black text-slate-950 mt-1">Top 3 Hall of Fame</h2>
+            <h2 className="text-lg font-black text-slate-950 mt-1">{uiText(language, 'Top 3 Hall of Fame', 'Top 3 Hall of Fame', '上位3名の殿堂', '前三名榮譽榜', '前三名荣誉榜')}</h2>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 lg:gap-6 items-end max-w-4xl mx-auto">
@@ -329,10 +327,10 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                 </h3>
                 <span className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-black tracking-tight !bg-gradient-to-r !from-slate-400 !via-slate-200 !to-slate-400 !text-slate-900 !border-slate-300 shadow-sm mt-1">
                   <span>🥈</span>
-                  <span>Master of Meeting</span>
+                  <span>{getLeaderboardHonorInfo(2, language)?.shortTitle}</span>
                 </span>
                 <span className={`mt-1.5 inline-block max-w-full truncate rounded-md px-2 py-0.5 text-[10px] font-bold ${getBookingDepartmentBadgeClass(topThree[1].department)}`}>
-                  {formatDepartment(topThree[1].department, language)}
+                  {formatDepartment(topThree[1].department)}
                 </span>
                 <p className="mt-3 text-base font-black text-slate-800">
                   {formatDurationHours(topThree[1].totalMinutes, language)}
@@ -348,7 +346,7 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
               <div className="order-1 md:order-2 flex flex-col items-center text-center p-6 rounded-3xl bg-gradient-to-b from-amber-100 via-amber-50 to-white border-2 border-amber-400 shadow-xl relative -mt-4 scale-103">
                 <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 bg-gradient-to-r from-amber-500 to-orange-500 text-white px-3 py-0.5 rounded-full text-[11px] font-black tracking-wider uppercase shadow-md flex items-center gap-1">
                   <Crown className="h-3.5 w-3.5" />
-                  <span>RANK #1</span>
+                  <span>{uiText(language, 'RANK #1', 'RANK #1', '第1位', '第 1 名', '第 1 名')}</span>
                 </div>
 
                 <div className="relative mb-3 mt-2">
@@ -365,10 +363,10 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                 </h3>
                 <span className="inline-flex items-center gap-1 rounded-full border px-3 py-0.5 text-xs font-black tracking-tight !bg-gradient-to-r !from-amber-500 !via-yellow-400 !to-amber-500 !text-slate-950 !border-amber-300 shadow-md shadow-amber-500/30 mt-1.5 animate-pulse">
                   <span>👑</span>
-                  <span>King of Meeting</span>
+                  <span>{getLeaderboardHonorInfo(1, language)?.shortTitle}</span>
                 </span>
                 <span className={`mt-1.5 inline-block max-w-full truncate rounded-md px-2.5 py-0.5 text-xs font-black ${getBookingDepartmentBadgeClass(topThree[0].department)}`}>
-                  {formatDepartment(topThree[0].department, language)}
+                  {formatDepartment(topThree[0].department)}
                 </span>
                 <p className="mt-3 text-xl font-black text-amber-700">
                   {formatDurationHours(topThree[0].totalMinutes, language)}
@@ -395,10 +393,10 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                 </h3>
                 <span className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-black tracking-tight !bg-gradient-to-r !from-amber-700 !via-orange-500 !to-amber-600 !text-white !border-orange-300 shadow-sm mt-1">
                   <span>🥉</span>
-                  <span>Champion of Meeting</span>
+                  <span>{getLeaderboardHonorInfo(3, language)?.shortTitle}</span>
                 </span>
                 <span className={`mt-1.5 inline-block max-w-full truncate rounded-md px-2 py-0.5 text-[10px] font-bold ${getBookingDepartmentBadgeClass(topThree[2].department)}`}>
-                  {formatDepartment(topThree[2].department, language)}
+                  {formatDepartment(topThree[2].department)}
                 </span>
                 <p className="mt-3 text-base font-black text-orange-800">
                   {formatDurationHours(topThree[2].totalMinutes, language)}
@@ -485,7 +483,7 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                 <option value="ALL">{t.allDepartments}</option>
                 {DEPARTMENTS.map((dept) => (
                   <option key={dept} value={dept}>
-                    {formatDepartment(dept, language)}
+                    {formatDepartment(dept)}
                   </option>
                 ))}
               </select>
@@ -541,7 +539,7 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                                   </span>
                                 )}
                                 {mascot && (
-                                  <span title={`Mascot: ${mascot.label}`} className="inline-flex items-center gap-1 rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[9px] font-black text-violet-800">
+                                  <span title={uiText(language, `Mascot: ${mascot.label}`, `Mascot: ${mascot.label}`, `マスコット：${mascot.label}`, `吉祥物：${mascot.label}`, `吉祥物：${mascot.label}`)} className="inline-flex items-center gap-1 rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[9px] font-black text-violet-800">
                                     <MascotIcon mascotId={mascot.id} size={16} />
                                     <span>{mascot.label}</span>
                                   </span>
@@ -549,7 +547,7 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                               </div>
                               <div className="flex items-center gap-1.5 mt-0.5">
                                 <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-md ${getBookingDepartmentBadgeClass(user.department)}`}>
-                                  {formatDepartment(user.department, language)}
+                                  {formatDepartment(user.department)}
                                 </span>
                                 {user.employeeId && (
                                   <span className="text-[10px] text-slate-400 font-mono">#{user.employeeId}</span>
@@ -620,7 +618,7 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                         <div className="min-w-0">
                           <h4 className="font-black text-sm text-slate-900 truncate">{room.roomName}</h4>
                           <span className="text-[11px] text-slate-500 font-semibold">
-                            {room.capacity ? `${room.capacity} ${language === 'th' ? 'ที่นั่ง' : 'seats'}` : ''}
+                            {room.capacity ? `${room.capacity} ${uiText(language, 'seats', 'ที่นั่ง', '席', '席', '席')}` : ''}
                           </span>
                         </div>
                       </div>
@@ -674,7 +672,7 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <span className={`text-xs font-black px-3 py-1 rounded-lg ${getBookingDepartmentBadgeClass(dept.department)}`}>
-                          {formatDepartment(dept.department, language)}
+                          {formatDepartment(dept.department)}
                         </span>
                       </div>
 
@@ -686,7 +684,7 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                           />
                         </div>
                         <span className="text-xs text-slate-500 font-extrabold">
-                          {dept.percentageShare}% {language === 'th' ? 'ของการจองทั้งหมด' : 'of company usage'}
+                          {dept.percentageShare}% {uiText(language, 'of company usage', 'ของการจองทั้งหมด', '（全社利用分）', '（占全公司使用量）', '（占全公司使用量）')}
                         </span>
                       </div>
                     </div>

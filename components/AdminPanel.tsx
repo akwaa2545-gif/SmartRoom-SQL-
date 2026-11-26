@@ -2,9 +2,9 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Announcement, AnnouncementAudience, AnnouncementCategory, Booking, Room, RoomType, BookingStatus, AdminUser, AdminRole, EmailSentHistoryRecord, EmailSentStatus } from '../types';
 import { INITIAL_ADMIN_USERS, DEPARTMENTS, BOOKING_START_HOUR, BOOKING_END_HOUR } from '../constants';
 import { Lock, Trash2, Search, Calendar, User, Clock, LayoutGrid, Edit, Plus, X, Save, Building2, IdCard, Check, XCircle, Shield, ShieldCheck, UserCog, LogIn, Upload, FileText, Flame, Sparkles, TrendingUp, Users, AlertCircle, BarChart2, Mail, RefreshCw, Download, BookOpen, Wrench, Send, Megaphone, Eye, Info, AlertTriangle, CheckCircle2, Bell, Activity, Monitor, Wifi } from 'lucide-react';
-import { TRANSLATIONS, formatDate, formatTimeRange, formatTimeString, translateText, translateAmenities, formatTimeValue, isRoomCurrentlyClosed, formatDepartment, getDepartmentSelectOptions } from '../translations';
+import { TRANSLATIONS, formatDate, formatTimeRange, formatTimeString, translateText, translateAmenities, formatTimeValue, isRoomCurrentlyClosed, formatDepartment, getDepartmentSelectOptions, Language, localeOf, uiText } from '../translations';
 import ConfirmationModal from './ConfirmationModal';
-import { collection, onSnapshot, setDoc, doc } from 'firebase/firestore';
+import { collection, onSnapshot, setDoc, doc, deleteDoc } from 'firebase/firestore';
 import { signInAnonymously } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
 import { getPortableAdminEmailHistory, getPortableAdminMascotAssignments, getPortableAdminPassword, getPortableAdminSessions, heartbeatPortableAdminSession, isPortableMailApiEnabled, loginPortableAdmin, logoutPortableAdmin, PortableAdminMascotAssignment, PortableAdminSessionsResponse, PortableMailboxUser, runPortableAdminTool, searchPortableMailboxes } from '../utils/portableMailApi';
@@ -14,6 +14,7 @@ import { EditBookingModal } from './admin/EditBookingModal';
 import { getBookingDepartmentBadgeClass, getBookingDepartmentClassForState, getBookingDepartmentDotClass } from '../bookingVisualStyles';
 import { MASCOT_OPTIONS, MascotAssignments, MascotId, getMascotOption, normalizeMascotEmail } from '../utils/mascots';
 import MascotIcon from './MascotIcon';
+import LanguageSelect from './LanguageSelect';
 
 export const CLOSURE_REASONS = [
   { key: 'Renovation', labelEn: 'Renovation', labelTh: 'ปิดปรับปรุงชั่วคราว' },
@@ -25,6 +26,20 @@ export const CLOSURE_REASONS = [
   { key: 'System Maintenance', labelEn: 'System Maintenance', labelTh: 'ซ่อมบำรุงระบบเครือข่ายและไอที' },
   { key: 'Other', labelEn: 'Other (Custom)', labelTh: 'อื่นๆ (ระบุเอง)' }
 ];
+
+const MASCOT_LABELS = {
+  "king-cat": ["王様ネコ", "貓國王", "猫国王"],
+  "penguin": ["よちよちペンギン", "搖擺企鵝", "摇摆企鹅"],
+  "bunny": ["ぴょんぴょんウサギ", "蹦跳兔子", "蹦跳兔子"],
+  "pig": ["おちゃめなブタ", "頑皮小豬", "顽皮小猪"],
+  "fox": ["かしこいキツネ", "聰明狐狸", "聪明狐狸"],
+  "panda": ["にこにこパンダ", "開心貓熊", "开心熊猫"],
+  "shiba": ["柴犬スター", "明星柴犬", "明星柴犬"],
+  "hamster": ["ダッシュハムスター", "衝刺倉鼠", "冲刺仓鼠"],
+  "otter": ["手を振るカワウソ", "揮手水獺", "挥手水獭"],
+  "unicorn": ["きらきらユニコーン", "閃亮獨角獸", "闪亮独角兽"],
+  "minion": ["ミニオン", "小小兵", "小黄人"],
+} as const;
 
 const MONTHS_TH = [
   'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
@@ -146,8 +161,8 @@ interface AdminPanelProps {
   onAddRoom: (room: Room) => void;
   onUpdateRoom: (room: Room) => void;
   onDeleteRoom: (id: string) => void;
-  language: 'th' | 'en';
-  setLanguage?: (lang: 'th' | 'en') => void;
+  language: Language;
+  setLanguage?: (lang: Language) => void;
   showNotification: (message: string, type?: 'success' | 'error' | 'info') => void;
   currentUser?: AdminUser | null;
   setCurrentUser?: (user: AdminUser | null) => void;
@@ -203,34 +218,36 @@ type BookingRepairResult = {
 };
 
 const ANNOUNCEMENT_TARGET_OPTIONS = [
-  { value: 'all', label: 'All pages' },
-  { value: 'dashboard', label: 'Dashboard' },
-  { value: 'status', label: 'Status cards' },
-  { value: 'timeline', label: 'Timeline grid' },
-  { value: 'grid', label: 'Room grid' },
+  { value: 'all', label: 'All pages', localized: ['すべてのページ', '所有頁面', '所有页面'] as const },
+  { value: 'dashboard', label: 'Dashboard', localized: ['ダッシュボード', '儀表板', '仪表板'] as const },
+  { value: 'status', label: 'Status cards', localized: ['ステータスカード', '狀態卡片', '状态卡片'] as const },
+  { value: 'timeline', label: 'Timeline grid', localized: ['タイムライン', '時間軸', '时间轴'] as const },
+  { value: 'grid', label: 'Room grid', localized: ['会議室一覧', '會議室網格', '会议室网格'] as const },
 ];
 
-const ANNOUNCEMENT_AUDIENCE_OPTIONS: Array<{ value: AnnouncementAudience; label: string }> = [
-  { value: 'all', label: 'All users' },
-  { value: 'guests', label: 'Guests' },
-  { value: 'logged_in', label: 'Logged-in users' },
+const ANNOUNCEMENT_AUDIENCE_OPTIONS: Array<{ value: AnnouncementAudience; label: string; localized: readonly [string, string, string] }> = [
+  { value: 'all', label: 'All users', localized: ['すべてのユーザー', '所有使用者', '所有用户'] as const },
+  { value: 'guests', label: 'Guests', localized: ['ゲスト', '訪客', '访客'] as const },
+  { value: 'logged_in', label: 'Logged-in users', localized: ['ログイン済みのユーザー', '已登入的使用者', '已登录的用户'] as const },
 ];
 
 const ANNOUNCEMENT_CATEGORY_OPTIONS: Array<{
   value: AnnouncementCategory;
   label: string;
   helper: string;
+  localized: readonly [string, string, string];
+  localizedHelper: readonly [string, string, string];
   Icon: React.ComponentType<{ className?: string }>;
   badgeClass: string;
   iconClass: string;
   ctaClass: string;
 }> = [
-  { value: 'info', label: 'Info', helper: 'General update', Icon: Info, badgeClass: 'bg-sky-50 text-sky-700 border-sky-200', iconClass: 'bg-sky-500 text-white', ctaClass: 'bg-sky-600' },
-  { value: 'alert', label: 'Alert', helper: 'Important notice', Icon: AlertCircle, badgeClass: 'bg-rose-50 text-rose-700 border-rose-200', iconClass: 'bg-rose-500 text-white', ctaClass: 'bg-rose-600' },
-  { value: 'warning', label: 'Warning', helper: 'Requires attention', Icon: AlertTriangle, badgeClass: 'bg-amber-50 text-amber-800 border-amber-200', iconClass: 'bg-amber-500 text-white', ctaClass: 'bg-amber-500' },
-  { value: 'success', label: 'Success', helper: 'Good news', Icon: CheckCircle2, badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200', iconClass: 'bg-emerald-500 text-white', ctaClass: 'bg-emerald-600' },
-  { value: 'maintenance', label: 'Maintenance', helper: 'Service work', Icon: Wrench, badgeClass: 'bg-violet-50 text-violet-700 border-violet-200', iconClass: 'bg-violet-500 text-white', ctaClass: 'bg-violet-600' },
-  { value: 'event', label: 'Event', helper: 'Activity or campaign', Icon: Bell, badgeClass: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200', iconClass: 'bg-fuchsia-500 text-white', ctaClass: 'bg-fuchsia-600' },
+  { value: 'info', label: 'Info', localized: ['情報', '資訊', '信息'] as const, helper: 'General update', localizedHelper: ['一般的なお知らせ', '一般更新', '一般更新'] as const, Icon: Info, badgeClass: 'bg-sky-50 text-sky-700 border-sky-200', iconClass: 'bg-sky-500 text-white', ctaClass: 'bg-sky-600' },
+  { value: 'alert', label: 'Alert', localized: ['重要', '重要', '重要'] as const, helper: 'Important notice', localizedHelper: ['重要なお知らせ', '重要通知', '重要通知'] as const, Icon: AlertCircle, badgeClass: 'bg-rose-50 text-rose-700 border-rose-200', iconClass: 'bg-rose-500 text-white', ctaClass: 'bg-rose-600' },
+  { value: 'warning', label: 'Warning', localized: ['警告', '警告', '警告'] as const, helper: 'Requires attention', localizedHelper: ['要確認', '需要留意', '需要留意'] as const, Icon: AlertTriangle, badgeClass: 'bg-amber-50 text-amber-800 border-amber-200', iconClass: 'bg-amber-500 text-white', ctaClass: 'bg-amber-500' },
+  { value: 'success', label: 'Success', localized: ['成功', '成功', '成功'] as const, helper: 'Good news', localizedHelper: ['良いお知らせ', '好消息', '好消息'] as const, Icon: CheckCircle2, badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200', iconClass: 'bg-emerald-500 text-white', ctaClass: 'bg-emerald-600' },
+  { value: 'maintenance', label: 'Maintenance', localized: ['メンテナンス', '維護', '维护'] as const, helper: 'Service work', localizedHelper: ['サービスメンテナンス', '服務維護', '服务维护'] as const, Icon: Wrench, badgeClass: 'bg-violet-50 text-violet-700 border-violet-200', iconClass: 'bg-violet-500 text-white', ctaClass: 'bg-violet-600' },
+  { value: 'event', label: 'Event', localized: ['イベント', '活動', '活动'] as const, helper: 'Activity or campaign', localizedHelper: ['イベントやキャンペーン', '活動或宣傳', '活动或宣传'] as const, Icon: Bell, badgeClass: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200', iconClass: 'bg-fuchsia-500 text-white', ctaClass: 'bg-fuchsia-600' },
 ];
 
 const getAnnouncementCategoryMeta = (category?: AnnouncementCategory) => (
@@ -357,7 +374,23 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   onSaveMascotAssignment
 }) => {
   const t = TRANSLATIONS[language];
-  const statusLabelFallback = STATUS_LABEL_FALLBACKS[language];
+  const isLegacyLocale = language === 'en' || language === 'th';
+  const formatOption = (label: string, localized: readonly [string, string, string]) =>
+    uiText(language, label, label, ...localized);
+  const getAnnouncementAudienceLabel = (value: AnnouncementAudience) => {
+    const option = ANNOUNCEMENT_AUDIENCE_OPTIONS.find(option => option.value === value);
+    return option ? formatOption(option.label, option.localized) : value;
+  };
+  const getAnnouncementTargetLabel = (value: string) => {
+    const option = ANNOUNCEMENT_TARGET_OPTIONS.find(option => option.value === value);
+    return option ? formatOption(option.label, option.localized) : value;
+  };
+  const getMascotLabel = (mascot: typeof MASCOT_OPTIONS[number]) =>
+    formatOption(mascot.label, MASCOT_LABELS[mascot.id]);
+  const months = language === 'th' ? MONTHS_TH : language === 'en' ? MONTHS_EN :
+    MONTHS_EN.map((_, index) => new Intl.DateTimeFormat(localeOf(language), { month: 'long', timeZone: 'UTC' })
+      .format(new Date(Date.UTC(2000, index, 1))));
+  const statusLabelFallback = STATUS_LABEL_FALLBACKS[language === 'th' ? 'th' : 'en'];
   const getStatusLabel = (key: keyof typeof STATUS_LABEL_FALLBACKS.en) => t[key] || statusLabelFallback[key];
   const getEmailSentStatusLabel = (status: EmailSentStatus) => {
     if (status === 'queued') return getStatusLabel('emailStatusQueued');
@@ -866,11 +899,11 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
         try {
           const deleteAdminAccount = httpsCallable(functions, 'deleteAdminAccount');
           await deleteAdminAccount({ targetAdminDocId: id });
-          showNotification('Admin deleted successfully.', 'success');
+          showNotification(uiText(language, 'Admin deleted successfully.', 'Admin deleted successfully.', '管理者を削除しました。', '已刪除管理員。', '已删除管理员。'), 'success');
         } catch (e) {
           const err = e as { code?: string; message?: string; details?: unknown };
           const message = err?.message || String(e);
-          console.error('Delete failed', {
+          console.error(uiText(language, 'Delete failed', 'Delete failed', '削除に失敗しました', '刪除失敗', '删除失败'), {
             itemType: 'adminAccount',
             collection: 'admins',
             documentId: id,
@@ -878,7 +911,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
             message,
             details: err?.details,
           });
-          showNotification(`Admin delete failed: ${message}`, 'error');
+          showNotification(uiText(language, `Admin delete failed: ${message}`, `Admin delete failed: ${message}`, `管理者を削除できませんでした：${message}`, `無法刪除管理員：${message}`, `无法删除管理员：${message}`), 'error');
           try {
             handleFirestoreError(e, OperationType.DELETE, `admins/${id}`);
           } catch (loggingError) { }
@@ -1105,7 +1138,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     if (!value) return '';
     const [year, month, day] = value.split('-');
     if (!year || !month || !day) return value;
-    return `${month}/${day}/${year}`;
+    return isLegacyLocale ? `${month}/${day}/${year}` : uiText(language, value, value, `${year}年${Number(month)}月${Number(day)}日`, `${year}/${month}/${day}`, `${year}/${month}/${day}`);
   };
 
   const isSameDay = (date: Date, compareDate: Date) => (
@@ -1615,7 +1648,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const formatEmailSentAt = (value: Date): string => {
     if (!value || value.getTime() === 0 || Number.isNaN(value.getTime())) return '-';
-    const locale = language === 'th' ? 'th-TH' : 'en-US';
+    const locale = localeOf(language);
     const time = value.toLocaleTimeString(locale, {
       hour: '2-digit',
       minute: '2-digit',
@@ -1652,7 +1685,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
         records.sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime());
         setEmailHistory(records);
       } catch (error) {
-        setEmailHistoryError(error instanceof Error ? error.message : 'Email history load failed.');
+        setEmailHistoryError(error instanceof Error ? error.message : uiText(language, 'Email history load failed.', 'Email history load failed.', 'メール送信履歴を読み込めませんでした。', '無法載入郵件寄送紀錄。', '无法加载邮件发送记录。'));
       } finally {
         setIsEmailHistoryLoading(false);
       }
@@ -1722,7 +1755,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       setAnnouncements(nextAnnouncements);
     } catch (error) {
       console.error('Failed to load announcements', error);
-      showNotification(`Announcement load failed: ${error instanceof Error ? error.message : String(error)}`, 'error');
+      showNotification(uiText(language, `Announcement load failed: ${error instanceof Error ? error.message : String(error)}`, `Announcement load failed: ${error instanceof Error ? error.message : String(error)}`, `お知らせを読み込めませんでした：${error instanceof Error ? error.message : String(error)}`, `無法載入公告：${error instanceof Error ? error.message : String(error)}`, `无法加载公告：${error instanceof Error ? error.message : String(error)}`), 'error');
     } finally {
       setIsAnnouncementLoading(false);
     }
@@ -1736,19 +1769,19 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
 
     setConfirmModal({
       isOpen: true,
-      title: 'Confirm Delete Room',
+      title: uiText(language, 'Confirm Delete Room', 'Confirm Delete Room', '会議室の削除を確認', '確認刪除會議室', '确认删除会议室'),
       message: t.confirmDeleteRoom,
       isDanger: true,
-      confirmText: 'Delete Room',
-      cancelText: 'Cancel',
+      confirmText: uiText(language, 'Delete Room', 'Delete Room', '会議室を削除', '刪除會議室', '删除会议室'),
+      cancelText: uiText(language, 'Cancel', 'Cancel', 'キャンセル', '取消', '取消'),
       onConfirm: async () => {
         try {
           await runPortableAdminTool('delete_room', { roomId: room.id });
           onDeleteRoom(room.id);
-          showNotification(`Room ${room.name} deleted successfully`, 'success');
+          showNotification(uiText(language, `Room ${room.name} deleted successfully`, `Room ${room.name} deleted successfully`, `会議室「${room.name}」を削除しました`, `已刪除會議室 ${room.name}`, `已删除会议室 ${room.name}`), 'success');
         } catch (error) {
           console.error('Portable room delete failed', error);
-          showNotification(`Room delete failed: ${error instanceof Error ? error.message : String(error)}`, 'error');
+          showNotification(uiText(language, `Room delete failed: ${error instanceof Error ? error.message : String(error)}`, `Room delete failed: ${error instanceof Error ? error.message : String(error)}`, `会議室を削除できませんでした：${error instanceof Error ? error.message : String(error)}`, `無法刪除會議室：${error instanceof Error ? error.message : String(error)}`, `无法删除会议室：${error instanceof Error ? error.message : String(error)}`), 'error');
         } finally {
           setConfirmModal(prev => ({ ...prev, isOpen: false }));
         }
@@ -1759,11 +1792,11 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   const handleDeleteBooking = (booking: Booking) => {
     setConfirmModal({
       isOpen: true,
-      title: 'Confirm Delete Booking',
+      title: uiText(language, 'Confirm Delete Booking', 'Confirm Delete Booking', '予約の削除を確認', '確認刪除預約', '确认删除预订'),
       message: t.confirmDeleteBooking,
       isDanger: true,
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
+      confirmText: uiText(language, 'Delete', 'Delete', '削除', '刪除', '删除'),
+      cancelText: uiText(language, 'Cancel', 'Cancel', 'キャンセル', '取消', '取消'),
       onConfirm: async () => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
         try {
@@ -1795,10 +1828,10 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
             }
           }
           onDeleteBooking(booking.id);
-          showNotification('Booking successfully deleted', 'success');
+          showNotification(uiText(language, 'Booking successfully deleted', 'Booking successfully deleted', '予約を削除しました', '已刪除預約', '已删除预订'), 'success');
         } catch (error) {
           console.error('Portable booking delete failed', error);
-          showNotification(`Booking delete failed: ${error instanceof Error ? error.message : String(error)}`, 'error');
+          showNotification(uiText(language, `Booking delete failed: ${error instanceof Error ? error.message : String(error)}`, `Booking delete failed: ${error instanceof Error ? error.message : String(error)}`, `予約を削除できませんでした：${error instanceof Error ? error.message : String(error)}`, `無法刪除預約：${error instanceof Error ? error.message : String(error)}`, `无法删除预订：${error instanceof Error ? error.message : String(error)}`), 'error');
         } finally {
           setConfirmModal(prev => ({ ...prev, isOpen: false }));
         }
@@ -1813,7 +1846,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     }
 
     if (!isPortableMailApiEnabled()) {
-      throw new Error('Mascot assignments require the portable API.');
+      throw new Error(uiText(language, 'Mascot assignments require the portable API.', 'Mascot assignments require the portable API.', 'マスコットの割り当てには Portable API が必要です。', '吉祥物指派需要 Portable API。', '吉祥物分配需要 Portable API。'));
     }
 
     await runPortableAdminTool('save_email_mascot_assignment', {
@@ -1839,16 +1872,16 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   const handleSaveMascotAssignment = async () => {
     const email = normalizeMascotEmail(mascotEmail);
     if (!email) {
-      showNotification('Enter a valid YAGEO email address.', 'error');
+      showNotification(uiText(language, 'Enter a valid YAGEO email address.', 'Enter a valid YAGEO email address.', '有効な YAGEO メールアドレスを入力してください。', '請輸入有效的 YAGEO 電子郵件地址。', '请输入有效的 YAGEO 邮箱地址。'), 'error');
       return;
     }
     try {
       setIsSavingMascot(true);
       await persistMascotAssignment(email, mascotId);
       updateAdminMascotAssignment(email, mascotId);
-      showNotification('Mascot assignment saved.', 'success');
+      showNotification(uiText(language, 'Mascot assignment saved.', 'Mascot assignment saved.', 'マスコットの割り当てを保存しました。', '已儲存吉祥物指派。', '已保存吉祥物分配。'), 'success');
     } catch (error) {
-      showNotification(`Mascot assignment failed: ${error instanceof Error ? error.message : String(error)}`, 'error');
+      showNotification(uiText(language, `Mascot assignment failed: ${error instanceof Error ? error.message : String(error)}`, `Mascot assignment failed: ${error instanceof Error ? error.message : String(error)}`, `マスコットを割り当てられませんでした：${error instanceof Error ? error.message : String(error)}`, `無法指派吉祥物：${error instanceof Error ? error.message : String(error)}`, `无法分配吉祥物：${error instanceof Error ? error.message : String(error)}`), 'error');
     } finally {
       setIsSavingMascot(false);
     }
@@ -1859,9 +1892,9 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       setIsSavingMascot(true);
       await persistMascotAssignment(email, null);
       updateAdminMascotAssignment(email, null);
-      showNotification('Mascot assignment removed.', 'success');
+      showNotification(uiText(language, 'Mascot assignment removed.', 'Mascot assignment removed.', 'マスコットの割り当てを解除しました。', '已移除吉祥物指派。', '已移除吉祥物分配。'), 'success');
     } catch (error) {
-      showNotification(`Could not remove mascot: ${error instanceof Error ? error.message : String(error)}`, 'error');
+      showNotification(uiText(language, `Could not remove mascot: ${error instanceof Error ? error.message : String(error)}`, `Could not remove mascot: ${error instanceof Error ? error.message : String(error)}`, `マスコットの割り当てを解除できませんでした：${error instanceof Error ? error.message : String(error)}`, `無法移除吉祥物：${error instanceof Error ? error.message : String(error)}`, `无法移除吉祥物：${error instanceof Error ? error.message : String(error)}`), 'error');
     } finally {
       setIsSavingMascot(false);
     }
@@ -1881,18 +1914,18 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     const endAt = new Date(form.endAt);
     const priority = Number(form.priority);
 
-    if (!title) errors.title = 'Title is required.';
-    if (title.length > 160) errors.title = 'Title must be 160 characters or fewer.';
-    if (!message) errors.message = 'Message is required.';
-    if (message.length > 2000) errors.message = 'Message must be 2,000 characters or fewer.';
-    if (!ANNOUNCEMENT_CATEGORY_OPTIONS.some(option => option.value === form.category)) errors.category = 'Select a valid icon category.';
-    if (!form.startAt || Number.isNaN(startAt.getTime())) errors.startAt = 'Start date and time is required.';
-    if (!form.endAt || Number.isNaN(endAt.getTime())) errors.endAt = 'End date and time is required.';
-    if (!errors.startAt && !errors.endAt && endAt <= startAt) errors.endAt = 'End date must be after start date.';
-    if (!Number.isInteger(priority) || priority < 0 || priority > 9999) errors.priority = 'Priority must be 0-9999.';
-    if (form.targetPages.length === 0) errors.targetPages = 'Select at least one target page.';
-    if (form.buttonText.trim() && !form.buttonUrl.trim()) errors.buttonUrl = 'Button URL is required when button text is set.';
-    if (form.buttonUrl.trim() && !form.buttonText.trim()) errors.buttonText = 'Button text is required when button URL is set.';
+    if (!title) errors.title = uiText(language, 'Title is required.', 'Title is required.', 'タイトルを入力してください。', '請輸入標題。', '请输入标题。');
+    if (title.length > 160) errors.title = uiText(language, 'Title must be 160 characters or fewer.', 'Title must be 160 characters or fewer.', 'タイトルは 160 文字以内にしてください。', '標題不得超過 160 個字元。', '标题不得超过 160 个字符。');
+    if (!message) errors.message = uiText(language, 'Message is required.', 'Message is required.', '本文を入力してください。', '請輸入訊息。', '请输入消息。');
+    if (message.length > 2000) errors.message = uiText(language, 'Message must be 2,000 characters or fewer.', 'Message must be 2,000 characters or fewer.', '本文は 2,000 文字以内にしてください。', '訊息不得超過 2,000 個字元。', '消息不得超过 2,000 个字符。');
+    if (!ANNOUNCEMENT_CATEGORY_OPTIONS.some(option => option.value === form.category)) errors.category = uiText(language, 'Select a valid icon category.', 'Select a valid icon category.', '有効なアイコンカテゴリを選択してください。', '請選取有效的圖示類別。', '请选择有效的图标类别。');
+    if (!form.startAt || Number.isNaN(startAt.getTime())) errors.startAt = uiText(language, 'Start date and time is required.', 'Start date and time is required.', '開始日時を入力してください。', '請輸入開始日期與時間。', '请输入开始日期和时间。');
+    if (!form.endAt || Number.isNaN(endAt.getTime())) errors.endAt = uiText(language, 'End date and time is required.', 'End date and time is required.', '終了日時を入力してください。', '請輸入結束日期與時間。', '请输入结束日期和时间。');
+    if (!errors.startAt && !errors.endAt && endAt <= startAt) errors.endAt = uiText(language, 'End date must be after start date.', 'End date must be after start date.', '終了日時は開始日時より後にしてください。', '結束時間必須晚於開始時間。', '结束时间必须晚于开始时间。');
+    if (!Number.isInteger(priority) || priority < 0 || priority > 9999) errors.priority = uiText(language, 'Priority must be 0-9999.', 'Priority must be 0-9999.', '優先順位は 0～9999 の整数を入力してください。', '優先順序必須是 0 到 9999 的整數。', '优先级必须是 0 到 9999 的整数。');
+    if (form.targetPages.length === 0) errors.targetPages = uiText(language, 'Select at least one target page.', 'Select at least one target page.', '表示対象ページを 1 つ以上選択してください。', '請至少選取一個目標頁面。', '请至少选择一个目标页面。');
+    if (form.buttonText.trim() && !form.buttonUrl.trim()) errors.buttonUrl = uiText(language, 'Button URL is required when button text is set.', 'Button URL is required when button text is set.', 'ボタンの表示文言を設定した場合は URL を入力してください。', '設定按鈕文字後，請輸入按鈕連結。', '设置按钮文字后，请输入按钮链接。');
+    if (form.buttonUrl.trim() && !form.buttonText.trim()) errors.buttonText = uiText(language, 'Button text is required when button URL is set.', 'Button text is required when button URL is set.', 'ボタンの URL を設定した場合は表示文言を入力してください。', '設定按鈕連結後，請輸入按鈕文字。', '设置按钮链接后，请输入按钮文字。');
 
     const validateUrl = (value: string, field: keyof AnnouncementFormState, label: string) => {
       const url = value.trim();
@@ -1901,15 +1934,15 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       try {
         const parsed = new URL(url);
         if (parsed.protocol !== 'https:') {
-          errors[field] = `${label} must use HTTPS.`;
+          errors[field] = uiText(language, `${label} must use HTTPS.`, `${label} must use HTTPS.`, `${label} には HTTPS を使用してください。`, `${label} 必須使用 HTTPS。`, `${label} 必须使用 HTTPS。`);
         }
       } catch {
-        errors[field] = `${label} must be a valid URL.`;
+        errors[field] = uiText(language, `${label} must be a valid URL.`, `${label} must be a valid URL.`, `${label} に有効な URL を入力してください。`, `${label} 必須是有效的網址。`, `${label} 必须是有效的链接。`);
       }
     };
 
-    validateUrl(form.imageUrl, 'imageUrl', 'Image URL');
-    validateUrl(form.buttonUrl, 'buttonUrl', 'Button URL');
+    validateUrl(form.imageUrl, 'imageUrl', uiText(language, 'Image URL', 'Image URL', '画像の URL', '圖片網址', '图片链接'));
+    validateUrl(form.buttonUrl, 'buttonUrl', uiText(language, 'Button URL', 'Button URL', 'ボタンの URL', '按鈕連結', '按钮链接'));
 
     return errors;
   };
@@ -1938,7 +1971,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     const errors = validateAnnouncementForm(nextForm);
     setAnnouncementFormErrors(errors);
     if (Object.keys(errors).length > 0) {
-      showNotification('Fix announcement form errors before saving.', 'error');
+      showNotification(uiText(language, 'Fix announcement form errors before saving.', 'Fix announcement form errors before saving.', '保存する前にお知らせフォームのエラーを修正してください。', '請先修正公告表單錯誤，再儲存。', '请先修正公告表单错误，再保存。'), 'error');
       return false;
     }
 
@@ -1960,12 +1993,12 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       const saved = normalizeAnnouncementRecord(data.announcement);
       setAnnouncementForm(announcementToForm(saved));
       setAnnouncementFormErrors({});
-      showNotification(saved.isActive ? 'Announcement published.' : 'Announcement saved.', 'success');
+      showNotification(saved.isActive ? uiText(language, 'Announcement published.', 'Announcement published.', 'お知らせを公開しました。', '已發布公告。', '已发布公告。') : uiText(language, 'Announcement saved.', 'Announcement saved.', 'お知らせを保存しました。', '已儲存公告。', '已保存公告。'), 'success');
       await loadAnnouncements();
       return true;
     } catch (error) {
       console.error('Announcement save failed', error);
-      showNotification(`Announcement save failed: ${error instanceof Error ? error.message : String(error)}`, 'error');
+      showNotification(uiText(language, `Announcement save failed: ${error instanceof Error ? error.message : String(error)}`, `Announcement save failed: ${error instanceof Error ? error.message : String(error)}`, `お知らせを保存できませんでした：${error instanceof Error ? error.message : String(error)}`, `無法儲存公告：${error instanceof Error ? error.message : String(error)}`, `无法保存公告：${error instanceof Error ? error.message : String(error)}`), 'error');
       return false;
     } finally {
       setIsSavingAnnouncement(false);
@@ -1990,11 +2023,11 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
 
     setConfirmModal({
       isOpen: true,
-      title: 'Delete Announcement',
-      message: `Delete "${announcement.title}"? This cannot be undone.`,
+      title: uiText(language, 'Delete Announcement', 'Delete Announcement', 'お知らせを削除', '刪除公告', '删除公告'),
+      message: uiText(language, `Delete "${announcement.title}"? This cannot be undone.`, `Delete "${announcement.title}"? This cannot be undone.`, `「${announcement.title}」を削除しますか？この操作は取り消せません。`, `確定刪除「${announcement.title}」？此操作無法復原。`, `确定删除“${announcement.title}”？此操作无法撤销。`),
       isDanger: true,
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
+      confirmText: uiText(language, 'Delete', 'Delete', '削除', '刪除', '删除'),
+      cancelText: uiText(language, 'Cancel', 'Cancel', 'キャンセル', '取消', '取消'),
       onConfirm: async () => {
         try {
           if (isPortableMailApiEnabled()) {
@@ -2003,7 +2036,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
             const deleteAnnouncement = httpsCallable(functions, 'deleteAnnouncement');
             await deleteAnnouncement({ admin: adminPayload, id: announcement.id });
           }
-          showNotification('Announcement deleted.', 'success');
+          showNotification(uiText(language, 'Announcement deleted.', 'Announcement deleted.', 'お知らせを削除しました。', '已刪除公告。', '已删除公告。'), 'success');
           setConfirmModal(prev => ({ ...prev, isOpen: false }));
           if (announcementForm.id === announcement.id) {
             setAnnouncementForm(createDefaultAnnouncementForm());
@@ -2011,7 +2044,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
           await loadAnnouncements();
         } catch (error) {
           console.error('Announcement delete failed', error);
-          showNotification(`Announcement delete failed: ${error instanceof Error ? error.message : String(error)}`, 'error');
+          showNotification(uiText(language, `Announcement delete failed: ${error instanceof Error ? error.message : String(error)}`, `Announcement delete failed: ${error instanceof Error ? error.message : String(error)}`, `お知らせを削除できませんでした：${error instanceof Error ? error.message : String(error)}`, `無法刪除公告：${error instanceof Error ? error.message : String(error)}`, `无法删除公告：${error instanceof Error ? error.message : String(error)}`), 'error');
         }
       },
     });
@@ -2081,7 +2114,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   const runInternalAdminTool = async <T,>(tool: InternalAdminToolName, payload: Record<string, unknown> = {}) => {
     const adminPayload = getCurrentAdminAuthPayload();
     if (!adminPayload) {
-      throw new Error('Admin session is required.');
+      throw new Error(uiText(language, 'Admin session is required.', 'Admin session is required.', '管理者としてログインしてください。', '請以管理員身分登入。', '请以管理员身份登录。'));
     }
     if (isPortableMailApiEnabled()) return runPortableAdminTool<T>(tool, payload);
     const runTool = httpsCallable(functions, 'runInternalAdminTool');
@@ -2094,9 +2127,9 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   const getInternalStatusLabel = (status: InternalBookingStatus) => {
-    if (status === BookingStatus.VERIFIED) return language === 'th' ? 'Verified' : 'Verified';
-    if (status === BookingStatus.NO_SHOW) return language === 'th' ? 'No show' : 'No show';
-    return language === 'th' ? 'Confirmed / wait for verify' : 'Confirmed / wait for verify';
+    if (status === BookingStatus.VERIFIED) return uiText(language, 'Verified', 'Verified', '確認済み', '已確認', '已确认');
+    if (status === BookingStatus.NO_SHOW) return uiText(language, 'No show', 'No show', '未チェックイン', '未報到', '未签到');
+    return uiText(language, 'Confirmed / wait for verify', 'Confirmed / wait for verify', '確定済み・利用確認待ち', '預約已成立／等待確認', '预订已成立／等待确认');
   };
 
   const getInternalTestMailboxEmail = (user: PortableMailboxUser) => (
@@ -2138,14 +2171,14 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
 
     const email = internalTestEmail.trim().toLowerCase();
     if (!isYageoEmailAddress(email)) {
-      showNotification('Enter a valid @yageo.com email address.', 'error');
+      showNotification(uiText(language, 'Enter a valid @yageo.com email address.', 'Enter a valid @yageo.com email address.', '有効な @yageo.com メールアドレスを入力してください。', '請輸入有效的 @yageo.com 電子郵件地址。', '请输入有效的 @yageo.com 邮箱地址。'), 'error');
       return;
     }
 
     setIsSendingInternalTestEmail(true);
     try {
       await runInternalAdminTool('send_test_email', { email });
-      showNotification('Booking template email sent successfully.', 'success');
+      showNotification(uiText(language, 'Booking template email sent successfully.', 'Booking template email sent successfully.', '予約メールのテンプレートを送信しました。', '已寄送預約郵件範本。', '已发送预订邮件模板。'), 'success');
       setSelectedInternalTestMailbox(null);
       setInternalTestEmail('');
       setInternalTestEmailSuggestions([]);
@@ -2155,7 +2188,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       }
     } catch (error) {
       console.error('Internal test email failed', error);
-      showNotification(`Internal test email failed: ${error instanceof Error ? error.message : String(error)}`, 'error');
+      showNotification(uiText(language, `Internal test email failed: ${error instanceof Error ? error.message : String(error)}`, `Internal test email failed: ${error instanceof Error ? error.message : String(error)}`, `テストメールを送信できませんでした：${error instanceof Error ? error.message : String(error)}`, `無法寄送測試郵件：${error instanceof Error ? error.message : String(error)}`, `无法发送测试邮件：${error instanceof Error ? error.message : String(error)}`), 'error');
     } finally {
       setIsSendingInternalTestEmail(false);
     }
@@ -2171,12 +2204,12 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       });
       const missingCount = Array.isArray(data.missingIds) ? data.missingIds.length : 0;
       showNotification(
-        `Updated ${data.updatedCount || 0} booking${data.updatedCount === 1 ? '' : 's'}${missingCount ? ` (${missingCount} missing)` : ''}.`,
+        uiText(language, `Updated ${data.updatedCount || 0} booking${data.updatedCount === 1 ? '' : 's'}${missingCount ? ` (${missingCount} missing)` : ''}.`, `Updated ${data.updatedCount || 0} booking${data.updatedCount === 1 ? '' : 's'}${missingCount ? ` (${missingCount} missing)` : ''}.`, `${data.updatedCount || 0} 件の予約を更新しました${missingCount ? `（${missingCount} 件は見つかりませんでした）` : ''}。`, `已更新 ${data.updatedCount || 0} 筆預約${missingCount ? `（${missingCount} 筆找不到）` : ''}。`, `已更新 ${data.updatedCount || 0} 条预订${missingCount ? `（${missingCount} 条未找到）` : ''}。`),
         'success'
       );
     } catch (error) {
       console.error('Internal booking status update failed', error);
-      showNotification(`Booking status update failed: ${error instanceof Error ? error.message : String(error)}`, 'error');
+      showNotification(uiText(language, `Booking status update failed: ${error instanceof Error ? error.message : String(error)}`, `Booking status update failed: ${error instanceof Error ? error.message : String(error)}`, `予約の利用確認ステータスを更新できませんでした：${error instanceof Error ? error.message : String(error)}`, `無法更新預約狀態：${error instanceof Error ? error.message : String(error)}`, `无法更新预订状态：${error instanceof Error ? error.message : String(error)}`), 'error');
     } finally {
       setIsUpdatingInternalBookings(false);
       setConfirmModal(prev => ({ ...prev, isOpen: false }));
@@ -2187,22 +2220,22 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     event.preventDefault();
 
     if (internalBookingTarget === 'single' && !internalBookingId) {
-      showNotification('Select a booking first.', 'error');
+      showNotification(uiText(language, 'Select a booking first.', 'Select a booking first.', '先に予約を選択してください。', '請先選取預約。', '请先选择预订。'), 'error');
       return;
     }
 
     const targetText = internalBookingTarget === 'all'
-      ? 'all bookings in the collection'
-      : `booking ${internalBookingId}`;
+      ? uiText(language, 'all bookings in the collection', 'all bookings in the collection', 'コレクション内のすべての予約', '集合中的所有預約', '集合中的所有预订')
+      : uiText(language, `booking ${internalBookingId}`, `booking ${internalBookingId}`, `予約 ${internalBookingId}`, `預約 ${internalBookingId}`, `预订 ${internalBookingId}`);
     const statusText = getInternalStatusLabel(internalBookingStatus);
 
     setConfirmModal({
       isOpen: true,
-      title: 'Change Booking Verification Status',
-      message: `Change ${targetText} to ${statusText}?`,
+      title: uiText(language, 'Change Booking Verification Status', 'Change Booking Verification Status', '予約の利用確認ステータスを変更', '變更預約確認狀態', '更改预订确认状态'),
+      message: uiText(language, `Change ${targetText} to ${statusText}?`, `Change ${targetText} to ${statusText}?`, `${targetText} のステータスを「${statusText}」に変更しますか？`, `確定將 ${targetText} 的狀態變更為「${statusText}」？`, `确定将 ${targetText} 的状态更改为“${statusText}”？`),
       isDanger: internalBookingTarget === 'all',
-      confirmText: 'Apply',
-      cancelText: 'Cancel',
+      confirmText: uiText(language, 'Apply', 'Apply', '適用', '套用', '应用'),
+      cancelText: uiText(language, 'Cancel', 'Cancel', 'キャンセル', '取消', '取消'),
       onConfirm: runInternalBookingStatusUpdate,
     });
   };
@@ -2213,11 +2246,11 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       await runInternalAdminTool('force_send_booking_email', {
         bookingId: forceEmailBookingId,
       });
-      showNotification('Booking verification email force sent successfully.', 'success');
+      showNotification(uiText(language, 'Booking verification email force sent successfully.', 'Booking verification email force sent successfully.', '予約の利用確認メールを即時送信しました。', '已立即寄送預約確認郵件。', '已立即发送预订确认邮件。'), 'success');
       void loadEmailHistory();
     } catch (error) {
       console.error('Force send booking email failed', error);
-      showNotification(`Force send failed: ${error instanceof Error ? error.message : String(error)}`, 'error');
+      showNotification(uiText(language, `Force send failed: ${error instanceof Error ? error.message : String(error)}`, `Force send failed: ${error instanceof Error ? error.message : String(error)}`, `メールを即時送信できませんでした：${error instanceof Error ? error.message : String(error)}`, `無法立即寄送郵件：${error instanceof Error ? error.message : String(error)}`, `无法立即发送邮件：${error instanceof Error ? error.message : String(error)}`), 'error');
     } finally {
       setIsForceSendingBookingEmail(false);
       setConfirmModal(prev => ({ ...prev, isOpen: false }));
@@ -2228,7 +2261,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     event.preventDefault();
 
     if (!forceEmailBookingId) {
-      showNotification('Select a confirmed booking with a valid @yageo.com email first.', 'error');
+      showNotification(uiText(language, 'Select a confirmed booking with a valid @yageo.com email first.', 'Select a confirmed booking with a valid @yageo.com email first.', '有効な @yageo.com メールアドレスが登録されている確定済みの予約を選択してください。', '請先選取已成立且填有有效 @yageo.com 電子郵件的預約。', '请先选择已成立且填写了有效 @yageo.com 邮箱的预订。'), 'error');
       return;
     }
 
@@ -2239,11 +2272,11 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
 
     setConfirmModal({
       isOpen: true,
-      title: 'Force Send Booking Email',
-      message: `Send verification email now for ${bookingLabel}? This bypasses the 15-minute pre-check-in schedule.`,
+      title: uiText(language, 'Force Send Booking Email', 'Force Send Booking Email', '予約メールを即時送信', '立即寄送預約郵件', '立即发送预订邮件'),
+      message: uiText(language, `Send verification email now for ${bookingLabel}? This bypasses the 15-minute pre-check-in schedule.`, `Send verification email now for ${bookingLabel}? This bypasses the 15-minute pre-check-in schedule.`, `${bookingLabel} の利用確認メールを今すぐ送信しますか？チェックイン開始 15 分前の送信予定を待たずに送信します。`, `確定立即寄送 ${bookingLabel} 的確認郵件？郵件將直接寄送，不受報到前 15 分鐘的排程限制。`, `确定立即发送 ${bookingLabel} 的确认邮件？邮件将直接发送，不受签到前 15 分钟的计划限制。`),
       isDanger: false,
-      confirmText: 'Send Now',
-      cancelText: 'Cancel',
+      confirmText: uiText(language, 'Send Now', 'Send Now', '今すぐ送信', '立即寄送', '立即发送'),
+      cancelText: uiText(language, 'Cancel', 'Cancel', 'キャンセル', '取消', '取消'),
       onConfirm: runForceSendBookingEmail,
     });
   };
@@ -2253,10 +2286,10 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     try {
       const result = await runInternalAdminTool<BookingRepairResult>('scan_booking_data_repair');
       setBookingRepairResult(result);
-      showNotification(`Found ${result.issues?.length || 0} booking data issue${result.issues?.length === 1 ? '' : 's'}.`, 'info');
+      showNotification(uiText(language, `Found ${result.issues?.length || 0} booking data issue${result.issues?.length === 1 ? '' : 's'}.`, `Found ${result.issues?.length || 0} booking data issue${result.issues?.length === 1 ? '' : 's'}.`, `予約データに ${result.issues?.length || 0} 件の問題が見つかりました。`, `找到 ${result.issues?.length || 0} 個預約資料問題。`, `找到 ${result.issues?.length || 0} 个预订数据问题。`), 'info');
     } catch (error) {
       console.error('Booking data repair scan failed', error);
-      showNotification(`Booking data scan failed: ${error instanceof Error ? error.message : String(error)}`, 'error');
+      showNotification(uiText(language, `Booking data scan failed: ${error instanceof Error ? error.message : String(error)}`, `Booking data scan failed: ${error instanceof Error ? error.message : String(error)}`, `予約データをスキャンできませんでした：${error instanceof Error ? error.message : String(error)}`, `無法掃描預約資料：${error instanceof Error ? error.message : String(error)}`, `无法扫描预订数据：${error instanceof Error ? error.message : String(error)}`), 'error');
     } finally {
       setIsScanningBookingRepair(false);
     }
@@ -2268,10 +2301,10 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       const result = await runInternalAdminTool<BookingRepairResult>('apply_booking_data_repair');
       const nextScan = result.scan || result;
       setBookingRepairResult(nextScan);
-      showNotification(`Repaired ${result.repairedCount || 0} booking${result.repairedCount === 1 ? '' : 's'}.`, 'success');
+      showNotification(uiText(language, `Repaired ${result.repairedCount || 0} booking${result.repairedCount === 1 ? '' : 's'}.`, `Repaired ${result.repairedCount || 0} booking${result.repairedCount === 1 ? '' : 's'}.`, `${result.repairedCount || 0} 件の予約を修復しました。`, `已修復 ${result.repairedCount || 0} 筆預約。`, `已修复 ${result.repairedCount || 0} 条预订。`), 'success');
     } catch (error) {
       console.error('Booking data repair failed', error);
-      showNotification(`Booking data repair failed: ${error instanceof Error ? error.message : String(error)}`, 'error');
+      showNotification(uiText(language, `Booking data repair failed: ${error instanceof Error ? error.message : String(error)}`, `Booking data repair failed: ${error instanceof Error ? error.message : String(error)}`, `予約データを修復できませんでした：${error instanceof Error ? error.message : String(error)}`, `無法修復預約資料：${error instanceof Error ? error.message : String(error)}`, `无法修复预订数据：${error instanceof Error ? error.message : String(error)}`), 'error');
     } finally {
       setIsRepairingBookingData(false);
       setConfirmModal(prev => ({ ...prev, isOpen: false }));
@@ -2281,45 +2314,19 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   const handleApplyBookingDataRepair = () => {
     const repairableCount = bookingRepairResult?.repairableCount || 0;
     if (repairableCount === 0) {
-      showNotification('No safe booking data repairs are available.', 'info');
+      showNotification(uiText(language, 'No safe booking data repairs are available.', 'No safe booking data repairs are available.', '安全に修復できる予約データはありません。', '沒有可安全修復的預約資料。', '没有可安全修复的预订数据。'), 'info');
       return;
     }
 
     setConfirmModal({
       isOpen: true,
-      title: 'Apply Booking Data Repairs',
-      message: `Apply ${repairableCount} safe booking data repair${repairableCount === 1 ? '' : 's'}? This archives expired unverified bookings as missed check-in.`,
+      title: uiText(language, 'Apply Booking Data Repairs', 'Apply Booking Data Repairs', '予約データの修復を実行', '套用預約資料修復', '应用预订数据修复'),
+      message: uiText(language, `Apply ${repairableCount} safe booking data repair${repairableCount === 1 ? '' : 's'}? This archives expired unverified bookings as missed check-in.`, `Apply ${repairableCount} safe booking data repair${repairableCount === 1 ? '' : 's'}? This archives expired unverified bookings as missed check-in.`, `${repairableCount} 件の安全な修復を実行しますか？確認期限が切れた未確認の予約を未チェックインとして保存します。`, `確定執行 ${repairableCount} 筆安全修復？逾期且未確認的預約將以未報到狀態封存。`, `确定执行 ${repairableCount} 条安全修复？过期且未确认的预订将以未签到状态归档。`),
       isDanger: false,
-      confirmText: 'Repair',
-      cancelText: 'Cancel',
+      confirmText: uiText(language, 'Repair', 'Repair', '修復', '修復', '修复'),
+      cancelText: uiText(language, 'Cancel', 'Cancel', 'キャンセル', '取消', '取消'),
       onConfirm: runBookingDataRepair,
     });
-  };
-
-  const renderLanguageSwitcher = (className = '') => {
-    const updateLanguage = setLanguage;
-    if (!updateLanguage) return null;
-
-    return (
-      <div className={`flex bg-slate-100 p-1 rounded-lg border border-slate-200 shadow-sm ${className}`}>
-        <button
-          type="button"
-          onClick={() => updateLanguage('en')}
-          aria-pressed={language === 'en'}
-          className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-all ${language === 'en' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
-        >
-          English
-        </button>
-        <button
-          type="button"
-          onClick={() => updateLanguage('th')}
-          aria-pressed={language === 'th'}
-          className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-all ${language === 'th' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
-        >
-          ภาษาไทย
-        </button>
-      </div>
-    );
   };
 
   const loginCard = (
@@ -2407,7 +2414,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 space-y-6">
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="w-full sm:w-56">
-          {renderLanguageSwitcher()}
+          {setLanguage && <LanguageSelect language={language} onChange={setLanguage} />}
         </div>
         <div className="flex flex-wrap items-center justify-start sm:justify-end gap-3">
           <div className="flex items-center px-3 py-1.5 rounded-full text-sm font-semibold bg-white border border-slate-200 text-slate-700 shadow-sm">
@@ -2424,7 +2431,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
             className="inline-flex items-center text-sm text-brand-600 hover:bg-brand-50 px-3 py-2 rounded-lg transition-colors font-semibold border border-brand-100 shadow-sm"
           >
             <BookOpen className="w-4 h-4 mr-1.5" />
-            {language === 'th' ? 'คู่มือแอดมิน' : 'Admin Guide'}
+            {uiText(language, 'Admin Guide', 'คู่มือแอดมิน', '管理者ガイド', '管理員指南', '管理员指南')}
           </button>
           <button
             onClick={() => {
@@ -2449,7 +2456,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
           className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center whitespace-nowrap ${activeTab === 'bookings' ? 'bg-brand-50 text-brand-700 shadow-sm' : 'text-slate-600 hover:bg-slate-50'}`}
         >
           <Calendar className="w-4 h-4 mr-2" />
-          {language === 'th' ? 'รายการจอง' : 'Booking Transactions'}
+          {uiText(language, 'Booking Transactions', 'รายการจอง', '予約一覧', '預約紀錄', '预订记录')}
         </button>
 
         <button
@@ -2473,7 +2480,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
           className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center whitespace-nowrap ${activeTab === 'announcements' ? 'bg-brand-50 text-brand-700 shadow-sm' : 'text-slate-600 hover:bg-slate-50'}`}
         >
           <Megaphone className="w-4 h-4 mr-2" />
-          Announcements
+          {uiText(language, 'Announcements', 'Announcements', 'お知らせ', '公告', '公告')}
         </button>
 
         {currentUser.role === 'SUPER_ADMIN' && (
@@ -2482,7 +2489,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
             className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center whitespace-nowrap ${activeTab === 'mascots' ? 'bg-brand-50 text-brand-700 shadow-sm' : 'text-slate-600 hover:bg-slate-50'}`}
           >
             <Sparkles className="w-4 h-4 mr-2" />
-            Mascot Assignments
+            {uiText(language, 'Mascot Assignments', 'Mascot Assignments', 'マスコットの割り当て', '吉祥物指派', '吉祥物分配')}
           </button>
         )}
 
@@ -2491,7 +2498,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
           className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center whitespace-nowrap ${activeTab === 'tools' ? 'bg-brand-50 text-brand-700 shadow-sm' : 'text-slate-600 hover:bg-slate-50'}`}
         >
           <Wrench className="w-4 h-4 mr-2" />
-          Internal Tools
+          {uiText(language, 'Internal Tools', 'Internal Tools', '内部ツール', '內部工具', '内部工具')}
         </button>
 
         {/* Room management is accessible to all admins */}
@@ -2519,7 +2526,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
             className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center whitespace-nowrap ${activeTab === 'sessions' ? 'bg-brand-50 text-brand-700 shadow-sm' : 'text-slate-600 hover:bg-slate-50'}`}
           >
             <Activity className="w-4 h-4 mr-2" />
-            {language === 'th' ? 'การใช้งานแอดมิน' : 'Admin Activity'}
+            {uiText(language, 'Admin Activity', 'การใช้งานแอดมิน', '管理者の利用状況', '管理員活動', '管理员活动')}
           </button>
         )}
       </div>
@@ -2531,12 +2538,10 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               <div>
                 <h2 className="flex items-center text-lg font-black text-slate-900">
                   <Activity className="mr-2 h-5 w-5 text-brand-500" />
-                  {language === 'th' ? 'การใช้งานแอดมิน' : 'Admin Activity'}
+                  {uiText(language, 'Admin Activity', 'การใช้งานแอดมิน', '管理者の利用状況', '管理員活動', '管理员活动')}
                 </h2>
                 <p className="mt-1 text-sm font-medium text-slate-500">
-                  {language === 'th'
-                    ? 'ตรวจสอบแอดมินที่กำลังใช้งานจากเซสชัน อุปกรณ์ และเครือข่าย'
-                    : 'See which admin sessions are currently active by account, device, and network.'}
+                  {uiText(language, 'See which admin sessions are currently active by account, device, and network.', 'ตรวจสอบแอดมินที่กำลังใช้งานจากเซสชัน อุปกรณ์ และเครือข่าย', 'アカウント、端末、ネットワークごとに有効な管理者セッションを確認できます。', '依帳號、裝置與網路查看目前使用中的管理員工作階段。', '按账号、设备和网络查看当前活跃的管理员会话。')}
                 </p>
               </div>
               <button
@@ -2546,7 +2551,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 className="inline-flex items-center justify-center rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold text-slate-700 transition-colors hover:border-brand-300 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <RefreshCw className={`mr-2 h-4 w-4 ${isAdminSessionsLoading ? 'animate-spin' : ''}`} />
-                {language === 'th' ? 'รีเฟรช' : 'Refresh'}
+                {uiText(language, 'Refresh', 'รีเฟรช', '更新', '重新整理', '刷新')}
               </button>
             </div>
           </div>
@@ -2554,13 +2559,11 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
           {!isPortableMailApiEnabled() ? (
             <>
               <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                <span className="text-sm font-bold text-slate-500">{language === 'th' ? 'บัญชีแอดมินที่ตั้งค่าไว้' : 'Configured admin accounts'}</span>
+                <span className="text-sm font-bold text-slate-500">{uiText(language, 'Configured admin accounts', 'บัญชีแอดมินที่ตั้งค่าไว้', '登録済み管理者アカウント', '已設定的管理員帳號', '已配置的管理员账号')}</span>
                 <p className="mt-2 text-3xl font-black text-slate-900">{adminUsers.length}</p>
               </div>
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-900">
-                {language === 'th'
-                  ? 'การติดตามอุปกรณ์และ IP ต้องใช้ Portable API เนื่องจากเบราว์เซอร์ไม่สามารถอ่าน IP ของผู้ใช้อื่นได้อย่างปลอดภัย โหมด Firebase จะแสดงเฉพาะจำนวนและรายชื่อแอดมินที่ตั้งค่าไว้'
-                  : 'Device and IP tracking requires the Portable API because a browser cannot safely read another user’s IP. Firebase mode shows the configured admin count and account list, but not live devices or IPs.'}
+                {uiText(language, 'Device and IP tracking requires the Portable API because a browser cannot safely read another user’s IP. Firebase mode shows the configured admin count and account list, but not live devices or IPs.', 'การติดตามอุปกรณ์และ IP ต้องใช้ Portable API เนื่องจากเบราว์เซอร์ไม่สามารถอ่าน IP ของผู้ใช้อื่นได้อย่างปลอดภัย โหมด Firebase จะแสดงเฉพาะจำนวนและรายชื่อแอดมินที่ตั้งค่าไว้', 'ブラウザーでは他の利用者の IP を安全に取得できないため、端末と IP の追跡には Portable API が必要です。Firebase モードでは登録済みの管理者数とアカウント一覧を表示します。', '瀏覽器無法安全讀取其他使用者的 IP，因此追蹤裝置與 IP 需要 Portable API。Firebase 模式會顯示已設定的管理員人數與帳號清單。', '浏览器无法安全读取其他用户的 IP，因此跟踪设备和 IP 需要 Portable API。Firebase 模式会显示已配置的管理员人数和账号列表。')}
               </div>
             </>
           ) : (
@@ -2574,25 +2577,25 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 {[
                   {
-                    label: language === 'th' ? 'บัญชีแอดมินทั้งหมด' : 'Admin accounts',
+                    label: uiText(language, 'Admin accounts', 'บัญชีแอดมินทั้งหมด', '管理者アカウント', '管理員帳號', '管理员账号'),
                     value: adminSessionsData?.summary.totalAdminAccounts ?? '—',
                     icon: Users,
                     tone: 'text-indigo-500',
                   },
                   {
-                    label: language === 'th' ? 'แอดมินที่ออนไลน์' : 'Admins online',
+                    label: uiText(language, 'Admins online', 'แอดมินที่ออนไลน์', 'オンラインの管理者', '上線管理員', '在线管理员'),
                     value: adminSessionsData?.summary.activeAdminCount ?? '—',
                     icon: ShieldCheck,
                     tone: 'text-emerald-500',
                   },
                   {
-                    label: language === 'th' ? 'เซสชัน/อุปกรณ์ที่ใช้งาน' : 'Active sessions / devices',
+                    label: uiText(language, 'Active sessions / devices', 'เซสชัน/อุปกรณ์ที่ใช้งาน', '有効なセッション／端末', '使用中的工作階段／裝置', '活跃会话／设备'),
                     value: adminSessionsData?.summary.activeSessionCount ?? '—',
                     icon: Monitor,
                     tone: 'text-brand-500',
                   },
                   {
-                    label: language === 'th' ? 'IP ที่ไม่ซ้ำกัน' : 'Unique IP addresses',
+                    label: uiText(language, 'Unique IP addresses', 'IP ที่ไม่ซ้ำกัน', '重複を除いた IP アドレス', '不重複的 IP 位址', '唯一 IP 地址'),
                     value: adminSessionsData?.summary.uniqueIpCount ?? '—',
                     icon: Wifi,
                     tone: 'text-amber-500',
@@ -2609,24 +2612,22 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
 
               <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm font-medium leading-6 text-sky-900">
-                {language === 'th'
-                  ? `สถานะออนไลน์หมายถึงเซสชันส่งสัญญาณภายใน ${adminSessionsData?.summary.activeWindowMinutes || 5} นาทีล่าสุด IP ใช้ระบุการเชื่อมต่อเครือข่าย ไม่ใช่ตัวตนของบุคคล และหลายคนอาจใช้ IP เดียวกันได้`
-                  : `Online means the session checked in within the last ${adminSessionsData?.summary.activeWindowMinutes || 5} minutes. An IP identifies a network connection, not a person; multiple admins can share one IP.`}
+                {uiText(language, `Online means the session checked in within the last ${adminSessionsData?.summary.activeWindowMinutes || 5} minutes. An IP identifies a network connection, not a person; multiple admins can share one IP.`, `สถานะออนไลน์หมายถึงเซสชันส่งสัญญาณภายใน ${adminSessionsData?.summary.activeWindowMinutes || 5} นาทีล่าสุด IP ใช้ระบุการเชื่อมต่อเครือข่าย ไม่ใช่ตัวตนของบุคคล และหลายคนอาจใช้ IP เดียวกันได้`, `セッションが直近 ${adminSessionsData?.summary.activeWindowMinutes || 5} 分以内に応答していればオンラインと表示します。IP はネットワーク接続を示し、複数の管理者が同じ IP を共有する場合があります。`, `工作階段在最近 ${adminSessionsData?.summary.activeWindowMinutes || 5} 分鐘內回報即顯示上線。IP 代表網路連線，多位管理員可能共用同一個 IP。`, `会话在最近 ${adminSessionsData?.summary.activeWindowMinutes || 5} 分钟内报到即显示在线。IP 代表网络连接，多位管理员可能共用同一个 IP。`)}
               </div>
 
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 <div className="border-b border-slate-200 p-4">
-                  <h3 className="font-bold text-slate-900">{language === 'th' ? 'เซสชันแอดมินที่ใช้งานอยู่' : 'Active admin sessions'}</h3>
+                  <h3 className="font-bold text-slate-900">{uiText(language, 'Active admin sessions', 'เซสชันแอดมินที่ใช้งานอยู่', '有効な管理者セッション', '使用中的管理員工作階段', '活跃的管理员会话')}</h3>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[760px] text-left text-sm">
                     <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
                       <tr>
-                        <th className="px-5 py-3">{language === 'th' ? 'แอดมิน' : 'Admin'}</th>
-                        <th className="px-5 py-3">{language === 'th' ? 'อุปกรณ์' : 'Device'}</th>
-                        <th className="px-5 py-3">IP address</th>
-                        <th className="px-5 py-3">{language === 'th' ? 'ใช้งานล่าสุด' : 'Last seen'}</th>
-                        <th className="px-5 py-3">{language === 'th' ? 'สถานะ' : 'Status'}</th>
+                        <th className="px-5 py-3">{uiText(language, 'Admin', 'แอดมิน', '管理者', '管理員', '管理员')}</th>
+                        <th className="px-5 py-3">{uiText(language, 'Device', 'อุปกรณ์', '端末', '裝置', '设备')}</th>
+                        <th className="px-5 py-3">{uiText(language, 'IP address', 'IP address', 'IP アドレス', 'IP 位址', 'IP 地址')}</th>
+                        <th className="px-5 py-3">{uiText(language, 'Last seen', 'ใช้งานล่าสุด', '最終アクセス', '最近活動', '最后活动')}</th>
+                        <th className="px-5 py-3">{uiText(language, 'Status', 'สถานะ', 'ステータス', '狀態', '状态')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -2636,23 +2637,23 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                             <div className="font-bold text-slate-900">{session.username}</div>
                             <div className="mt-1 text-xs font-semibold text-slate-500">
                               {session.role === 'SUPER_ADMIN' ? t.superAdmin : t.approver}
-                              {session.isCurrent && <span className="ml-2 rounded-full bg-brand-100 px-2 py-0.5 text-brand-700">{language === 'th' ? 'เบราว์เซอร์นี้' : 'This browser'}</span>}
+                              {session.isCurrent && <span className="ml-2 rounded-full bg-brand-100 px-2 py-0.5 text-brand-700">{uiText(language, 'This browser', 'เบราว์เซอร์นี้', 'このブラウザー', '此瀏覽器', '此浏览器')}</span>}
                             </div>
                           </td>
-                          <td className="px-5 py-4 font-semibold text-slate-700">{session.deviceLabel || (language === 'th' ? 'ไม่ทราบอุปกรณ์' : 'Unknown device')}</td>
+                          <td className="px-5 py-4 font-semibold text-slate-700">{session.deviceLabel || (uiText(language, 'Unknown device', 'ไม่ทราบอุปกรณ์', '不明な端末', '未知裝置', '未知设备'))}</td>
                           <td className="px-5 py-4 font-mono text-xs font-semibold text-slate-700">{session.ipAddress || 'unknown'}</td>
-                          <td className="px-5 py-4 font-medium text-slate-600">{session.lastSeenAt ? new Date(session.lastSeenAt).toLocaleString(language === 'th' ? 'th-TH' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' }) : '—'}</td>
+                          <td className="px-5 py-4 font-medium text-slate-600">{session.lastSeenAt ? new Date(session.lastSeenAt).toLocaleString(localeOf(language), { dateStyle: 'medium', timeStyle: 'short' }) : '—'}</td>
                           <td className="px-5 py-4">
                             <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">
                               <span className="mr-1.5 h-2 w-2 rounded-full bg-emerald-500" />
-                              {language === 'th' ? 'ออนไลน์' : 'Active'}
+                              {uiText(language, 'Active', 'ออนไลน์', 'オンライン', '上線', '在线')}
                             </span>
                           </td>
                         </tr>
                       )) : (
                         <tr>
                           <td colSpan={5} className="px-5 py-10 text-center font-semibold text-slate-400">
-                            {isAdminSessionsLoading ? (language === 'th' ? 'กำลังโหลด...' : 'Loading...') : (language === 'th' ? 'ไม่พบเซสชันแอดมินที่ใช้งานอยู่' : 'No active admin sessions.')}
+                            {isAdminSessionsLoading ? (uiText(language, 'Loading...', 'กำลังโหลด...', '読み込み中…', '載入中…', '加载中…')) : (uiText(language, 'No active admin sessions.', 'ไม่พบเซสชันแอดมินที่ใช้งานอยู่', '有効な管理者セッションはありません。', '沒有使用中的管理員工作階段。', '没有活跃的管理员会话。'))}
                           </td>
                         </tr>
                       )}
@@ -2679,7 +2680,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 <Calendar className="w-5 h-5 text-indigo-500 opacity-75" />
               </div>
               <p className="text-3xl font-bold text-slate-800">{bookings.length}</p>
-              <p className="text-[11px] text-brand-600 font-bold mt-2">{language === 'th' ? 'คลิกเพื่อดูสถิติและประวัติทั้งหมด' : 'View analytics and history'}</p>
+              <p className="text-[11px] text-brand-600 font-bold mt-2">{uiText(language, 'View analytics and history', 'คลิกเพื่อดูสถิติและประวัติทั้งหมด', '分析と履歴を表示', '查看分析與歷史紀錄', '查看分析和历史记录')}</p>
             </button>
             <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
               <div className="flex items-center justify-between mb-2">
@@ -2704,9 +2705,9 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
             <div className="p-4 border-b border-slate-200">
               <div className="flex flex-col sm:flex-row justify-between items-center gap-4">
               <div>
-                <h2 className="font-bold text-slate-800">{language === 'th' ? 'รายการจองทั้งหมด' : 'Booking Transactions'}</h2>
+                <h2 className="font-bold text-slate-800">{uiText(language, 'Booking Transactions', 'รายการจองทั้งหมด', '予約一覧', '預約紀錄', '预订记录')}</h2>
                 <p className="mt-1 text-xs font-medium text-slate-500">
-                  {language === 'th' ? 'เรียงตามวันและเวลาที่จอง จากใหม่ไปเก่า' : 'All bookings, ordered by booking date and time (newest first).'}
+                  {uiText(language, 'All bookings, ordered by booking date and time (newest first).', 'เรียงตามวันและเวลาที่จอง จากใหม่ไปเก่า', 'すべての予約を申込日時の新しい順で表示します。', '依預約建立時間由新到舊列出所有預約。', '按预订创建时间从新到旧列出所有预订。')}
                 </p>
               </div>
               <div className="relative w-full sm:w-64">
@@ -2722,30 +2723,30 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
               <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <select
-                  aria-label="Filter booking transactions by status"
+                  aria-label={uiText(language, 'Filter booking transactions by status', 'Filter booking transactions by status', '予約をステータスで絞り込む', '依狀態篩選預約紀錄', '按状态筛选预订记录')}
                   value={transactionStatusFilter}
                   onChange={(e) => setTransactionStatusFilter(e.target.value as TransactionStatusFilter)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
-                  <option value="all">{language === 'th' ? 'ทุกสถานะ' : 'All statuses'}</option>
-                  <option value="upcoming">{language === 'th' ? 'กำลังจะมาถึง' : 'Upcoming'}</option>
-                  <option value="used">{language === 'th' ? 'ใช้งานแล้ว' : 'Used'}</option>
-                  <option value="cancelled">{language === 'th' ? 'ยกเลิกแล้ว' : 'Cancelled'}</option>
+                  <option value="all">{uiText(language, 'All statuses', 'ทุกสถานะ', 'すべてのステータス', '所有狀態', '所有状态')}</option>
+                  <option value="upcoming">{uiText(language, 'Upcoming', 'กำลังจะมาถึง', '今後の予約', '即將開始', '即将开始')}</option>
+                  <option value="used">{uiText(language, 'Used', 'ใช้งานแล้ว', '利用済み', '已使用', '已使用')}</option>
+                  <option value="cancelled">{uiText(language, 'Cancelled', 'ยกเลิกแล้ว', 'キャンセル済み', '已取消', '已取消')}</option>
                 </select>
                 <input
-                  aria-label="Filter booking transactions by scheduled date"
+                  aria-label={uiText(language, 'Filter booking transactions by scheduled date', 'Filter booking transactions by scheduled date', '予約を利用日で絞り込む', '依預約使用日期篩選紀錄', '按预订使用日期筛选记录')}
                   type="date"
                   value={transactionDateFilter}
                   onChange={(e) => setTransactionDateFilter(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
                 />
                 <select
-                  aria-label="Filter booking transactions by room"
+                  aria-label={uiText(language, 'Filter booking transactions by room', 'Filter booking transactions by room', '予約を会議室で絞り込む', '依會議室篩選預約紀錄', '按会议室筛选预订记录')}
                   value={transactionRoomFilter}
                   onChange={(e) => setTransactionRoomFilter(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
-                  <option value="all">{language === 'th' ? 'ทุกห้อง' : 'All rooms'}</option>
+                  <option value="all">{uiText(language, 'All rooms', 'ทุกห้อง', 'すべての会議室', '所有會議室', '所有会议室')}</option>
                   {sortedRooms.map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
                 </select>
               </div>
@@ -2757,7 +2758,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                   <tr>
                     <th className="px-6 py-3">{t.room}</th>
                     <th className="px-6 py-3">{t.dateTimeCol}</th>
-                    <th className="px-6 py-3">{language === 'th' ? 'เวลาที่จอง' : 'Booked At'}</th>
+                    <th className="px-6 py-3">{uiText(language, 'Booked At', 'เวลาที่จอง', '申込日時', '預約建立時間', '预订创建时间')}</th>
                     <th className="px-6 py-3">{t.eventCol}</th>
                     <th className="px-6 py-3">{t.userCol}</th>
                     <th className="px-6 py-3">{t.status}</th>
@@ -2857,7 +2858,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                                 <button
                                   onClick={() => onVerifyBooking(booking.id)}
                                   className="inline-flex items-center justify-center text-white bg-indigo-500 hover:bg-indigo-600 border border-indigo-600 hover:border-indigo-700 p-1.5 rounded-lg transition-all shadow-sm"
-                                  title={language === 'th' ? 'ยืนยันการใช้งานห้อง' : 'Verify Booking'}
+                                  title={uiText(language, 'Verify Booking', 'ยืนยันการใช้งานห้อง', '利用を確認', '確認預約使用', '确认预订使用')}
                                 >
                                   <ShieldCheck className="w-4 h-4" />
                                 </button>
@@ -2902,7 +2903,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 <BarChart2 className="w-5 h-5 mr-2 text-brand-500" />
                 {t.totalBookingsHeader}
               </h2>
-              <p className="text-xs text-slate-500 font-semibold mt-1">{language === 'th' ? 'สถิติการจองทั้งหมดและประวัติย้อนหลัง' : 'Overall booking analytics and historical booking data'}</p>
+              <p className="text-xs text-slate-500 font-semibold mt-1">{uiText(language, 'Overall booking analytics and historical booking data', 'สถิติการจองทั้งหมดและประวัติย้อนหลัง', '予約全体の分析と過去の予約データ', '整體預約分析與歷史資料', '整体预订分析与历史数据')}</p>
             </div>
           </div>
 
@@ -2911,8 +2912,8 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
             <div className="p-4 border-b border-slate-200 flex flex-col gap-3">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <div>
-                  <h4 className="font-bold text-slate-800 text-sm uppercase tracking-wider">{language === 'th' ? 'ประวัติการจอง' : 'Booking History'}</h4>
-                  <p className="text-xs text-slate-400 mt-1 font-semibold">{language === 'th' ? 'วันนี้ก่อน ตามด้วยอนาคต และย้อนหลังจากใหม่ไปเก่า' : 'Today first, then future bookings, then past bookings newest to oldest'}</p>
+                  <h4 className="font-bold text-slate-800 text-sm uppercase tracking-wider">{uiText(language, 'Booking History', 'ประวัติการจอง', '予約履歴', '預約歷史', '预订历史')}</h4>
+                  <p className="text-xs text-slate-400 mt-1 font-semibold">{uiText(language, 'Today first, then future bookings, then past bookings newest to oldest', 'วันนี้ก่อน ตามด้วยอนาคต และย้อนหลังจากใหม่ไปเก่า', '本日と今後の予約を先に表示し、過去の予約は新しい順に表示します。', '先顯示今天與未來的預約，再依日期由新到舊顯示過去的預約。', '先显示今天和未来的预订，再按日期从新到旧显示过去的预订。')}</p>
                 </div>
                 <div className="relative w-full sm:w-72">
                   <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
@@ -2927,7 +2928,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end mt-2">
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">{language === 'th' ? 'ปี' : 'Year'}</label>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">{uiText(language, 'Year', 'ปี', '年', '年份', '年份')}</label>
                   <select
                     value={historyFilterYear}
                     onChange={(e) => {
@@ -2937,7 +2938,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                     }}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 font-semibold bg-white shadow-sm"
                   >
-                    <option value="all">{language === 'th' ? 'ทั้งหมด' : 'All Years'}</option>
+                    <option value="all">{uiText(language, 'All Years', 'ทั้งหมด', 'すべての年', '所有年份', '所有年份')}</option>
                     {availableYears.map(yr => (
                       <option key={yr} value={yr}>{yr}</option>
                     ))}
@@ -2945,26 +2946,26 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">{language === 'th' ? 'เดือน' : 'Month'}</label>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">{uiText(language, 'Month', 'เดือน', '月', '月份', '月份')}</label>
                   <select
                     value={historyFilterMonth}
                     onChange={(e) => setHistoryFilterMonth(e.target.value)}
                     disabled={historyFilterYear === 'all'}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 font-semibold bg-white disabled:bg-slate-50 disabled:text-slate-400 shadow-sm"
                   >
-                    <option value="all">{language === 'th' ? 'ทั้งหมด' : 'All Months'}</option>
-                    {(language === 'th' ? MONTHS_TH : MONTHS_EN).map((m, idx) => (
+                    <option value="all">{uiText(language, 'All Months', 'ทั้งหมด', 'すべての月', '所有月份', '所有月份')}</option>
+                    {months.map((m, idx) => (
                       <option key={idx} value={idx + 1}>{m}</option>
                     ))}
                   </select>
                 </div>
 
                 <div className="sm:col-span-3">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">{language === 'th' ? 'เจาะจงวันที่' : 'Specific Day'}</label>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">{uiText(language, 'Specific Day', 'เจาะจงวันที่', '指定日', '指定日期', '指定日期')}</label>
                   <div className="relative">
                     <input
                       type="date"
-                      lang="en-US"
+                      lang={isLegacyLocale ? 'en-US' : localeOf(language)}
                       value={historyFilterDay}
                       onChange={(e) => setHistoryFilterDay(e.target.value)}
                       className="w-full pl-3 pr-8 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 font-semibold bg-white shadow-sm"
@@ -2978,7 +2979,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                         <X className="w-4 h-4" />
                       </button>
                     ) : (
-                      <span className="absolute right-2.5 top-2.5 text-xs text-slate-300 font-bold select-none pointer-events-none">{language === 'th' ? 'ทั้งหมด' : 'All'}</span>
+                      <span className="absolute right-2.5 top-2.5 text-xs text-slate-300 font-bold select-none pointer-events-none">{uiText(language, 'All', 'ทั้งหมด', 'すべて', '全部', '全部')}</span>
                     )}
                   </div>
                 </div>
@@ -2992,19 +2993,19 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                     className="inline-flex w-full items-center justify-center px-4 py-2 text-sm font-bold text-white bg-indigo-600 rounded-lg shadow-sm hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition-all active:scale-[0.98]"
                   >
                     <Download className="w-4 h-4 mr-2" />
-                    {language === 'th' ? 'ส่งออก CSV' : 'Export CSV'}
+                    {uiText(language, 'Export CSV', 'ส่งออก CSV', 'CSV をエクスポート', '匯出 CSV', '导出 CSV')}
                   </button>
                 </div>
 
                 {/* Second Row - Room Filter starts directly below Year filter on desktop */}
                 <div className="sm:col-span-4 mt-2">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">{language === 'th' ? 'กรองตามห้อง' : 'Filter by Room'}</label>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">{uiText(language, 'Filter by Room', 'กรองตามห้อง', '会議室で絞り込む', '依會議室篩選', '按会议室筛选')}</label>
                   <select
                     value={historyFilterRoom}
                     onChange={(e) => setHistoryFilterRoom(e.target.value)}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 font-semibold bg-white shadow-sm"
                   >
-                    <option value="all">{language === 'th' ? 'ห้องทั้งหมด' : 'All Rooms'}</option>
+                    <option value="all">{uiText(language, 'All Rooms', 'ห้องทั้งหมด', 'すべての会議室', '所有會議室', '所有会议室')}</option>
                     {rooms.map(r => (
                       <option key={r.id} value={r.id}>{r.name}</option>
                     ))}
@@ -3020,28 +3021,22 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
 
                     if (historyFilterRoom !== 'all') {
                       const roomName = getRoomName(historyFilterRoom);
-                      segments.push(language === 'th'
-                        ? `ห้อง: ${roomName}`
-                        : `Room: ${roomName}`);
+                      segments.push(uiText(language, `Room: ${roomName}`, `ห้อง: ${roomName}`, `会議室：${roomName}`, `會議室：${roomName}`, `会议室：${roomName}`));
                     }
 
                     if (historyFilterDay) {
-                      segments.push(language === 'th'
-                        ? `เฉพาะวันที่: ${formatDateInputDisplay(historyFilterDay)}`
-                        : `Specific Date: ${formatDateInputDisplay(historyFilterDay)}`);
+                      segments.push(uiText(language, `Specific Date: ${formatDateInputDisplay(historyFilterDay)}`, `เฉพาะวันที่: ${formatDateInputDisplay(historyFilterDay)}`, `指定日：${formatDateInputDisplay(historyFilterDay)}`, `指定日期：${formatDateInputDisplay(historyFilterDay)}`, `指定日期：${formatDateInputDisplay(historyFilterDay)}`));
                     }
 
                     if (historyFilterYear !== 'all') {
                       const monthIndex = historyFilterMonth === 'all' ? -1 : parseInt(historyFilterMonth, 10) - 1;
                       const monthLabel = monthIndex === -1
-                        ? (language === 'th' ? 'ทุกเดือน' : 'All Months')
-                        : (language === 'th' ? MONTHS_TH[monthIndex] : MONTHS_EN[monthIndex]);
-                      segments.push(language === 'th'
-                        ? `ช่วงเวลา: ${monthLabel} ปี ${historyFilterYear}`
-                        : `Period: ${monthLabel} ${historyFilterYear}`);
+                        ? (uiText(language, 'All Months', 'ทุกเดือน', 'すべての月', '所有月份', '所有月份'))
+                        : months[monthIndex];
+                      segments.push(uiText(language, `Period: ${monthLabel} ${historyFilterYear}`, `ช่วงเวลา: ${monthLabel} ปี ${historyFilterYear}`, `期間：${historyFilterYear}年 ${monthLabel}`, `期間：${historyFilterYear}年 ${monthLabel}`, `期间：${historyFilterYear}年 ${monthLabel}`));
                     } else {
                       if (!historyFilterDay) {
-                        segments.push(language === 'th' ? 'แสดงทุกช่วงเวลา' : 'Showing all dates');
+                        segments.push(uiText(language, 'Showing all dates', 'แสดงทุกช่วงเวลา', 'すべての日付を表示', '顯示所有日期', '显示所有日期'));
                       }
                     }
 
@@ -3057,7 +3052,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                     <th className="w-[150px] px-5 py-3">{t.room}</th>
                     <th className="px-5 py-3">{t.eventCol}</th>
                     <th className="w-[170px] px-5 py-3">{t.dateTimeCol}</th>
-                    <th className="w-[170px] px-5 py-3">{language === 'th' ? 'เวลาที่จอง' : 'Booked At'}</th>
+                    <th className="w-[170px] px-5 py-3">{uiText(language, 'Booked At', 'เวลาที่จอง', '申込日時', '預約建立時間', '预订创建时间')}</th>
                     <th className="w-[170px] px-5 py-3">{t.organizerName}</th>
                     <th className="w-[135px] px-5 py-3">{t.employeeId}</th>
                     <th className="w-[110px] px-5 py-3">{t.department}</th>
@@ -3123,7 +3118,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                               <button
                                 onClick={() => onVerifyBooking(booking.id)}
                                 className="inline-flex items-center justify-center rounded-lg p-1.5 text-white border border-indigo-600 bg-indigo-500 hover:bg-indigo-600 shadow-sm transition-all"
-                                title={language === 'th' ? 'ยืนยันการใช้งานห้อง' : 'Verify Booking'}
+                                title={uiText(language, 'Verify Booking', 'ยืนยันการใช้งานห้อง', '利用を確認', '確認預約使用', '确认预订使用')}
                               >
                                 <ShieldCheck className="w-4 h-4" />
                               </button>
@@ -3165,7 +3160,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               <div>
                 <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">{t.totalBookingsHeader}</div>
                 <div className="text-2xl font-bold text-slate-800">{analyticsData.totalBookings}</div>
-                <div className="text-[10px] text-slate-500 mt-0.5 font-bold">{language === 'th' ? 'รายการทั้งหมดในระบบ' : 'all records in the system'}</div>
+                <div className="text-[10px] text-slate-500 mt-0.5 font-bold">{uiText(language, 'all records in the system', 'รายการทั้งหมดในระบบ', 'システム内の全件', '系統中的所有紀錄', '系统中的所有记录')}</div>
               </div>
             </div>
 
@@ -3301,7 +3296,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
                 <input
                   type="text"
-                  placeholder={language === 'th' ? 'ค้นหาผู้รับ หัวข้อ หรือห้อง...' : 'Search recipient, subject, room...'}
+                  placeholder={uiText(language, 'Search recipient, subject, room...', 'ค้นหาผู้รับ หัวข้อ หรือห้อง...', '宛先、件名、会議室で検索…', '搜尋收件者、主旨、會議室…', '搜索收件人、主题、会议室…')}
                   value={emailSearchTerm}
                   onChange={(e) => setEmailSearchTerm(e.target.value)}
                   className="w-full pl-9 pr-4 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent font-medium"
@@ -3320,7 +3315,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                     type="button"
                     onClick={() => setEmailDateFilter('')}
                     className="absolute right-2 text-slate-400 hover:text-slate-600 p-0.5"
-                    title={language === 'th' ? 'ล้างวันที่' : 'Clear Date'}
+                    title={uiText(language, 'Clear Date', 'ล้างวันที่', '日付をクリア', '清除日期', '清除日期')}
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -3345,7 +3340,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               onClick={() => setEmailVerificationFilter('all')}
               className={`p-3 rounded-xl border text-left transition-all ${emailVerificationFilter === 'all' ? 'bg-white border-brand-500 shadow-sm ring-1 ring-brand-500' : 'bg-white/60 border-slate-200 hover:bg-white'}`}
             >
-              <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">{language === 'th' ? 'อีเมลทั้งหมด' : 'Total Emails'}</div>
+              <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">{uiText(language, 'Total Emails', 'อีเมลทั้งหมด', 'メール総数', '電子郵件總數', '邮件总数')}</div>
               <div className="text-xl font-black text-slate-900 mt-1">{emailHistoryStats.total}</div>
             </button>
 
@@ -3355,7 +3350,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               className={`p-3 rounded-xl border text-left transition-all ${emailVerificationFilter === 'unverified' ? 'bg-amber-50 border-amber-500 shadow-sm ring-1 ring-amber-500' : 'bg-white/60 border-amber-200 hover:bg-amber-50/50'}`}
             >
               <div className="text-xs font-bold text-amber-700 uppercase tracking-wider flex items-center justify-between">
-                <span>{language === 'th' ? 'ส่งแล้ว - ยังไม่ยืนยัน' : 'Sent - Unverified'}</span>
+                <span>{uiText(language, 'Sent - Unverified', 'ส่งแล้ว - ยังไม่ยืนยัน', '送信済み・未確認', '已寄送－未確認', '已发送－未确认')}</span>
                 {emailHistoryStats.unverified > 0 && (
                   <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
                 )}
@@ -3368,7 +3363,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               onClick={() => setEmailVerificationFilter('verified')}
               className={`p-3 rounded-xl border text-left transition-all ${emailVerificationFilter === 'verified' ? 'bg-emerald-50 border-emerald-500 shadow-sm ring-1 ring-emerald-500' : 'bg-white/60 border-emerald-200 hover:bg-emerald-50/50'}`}
             >
-              <div className="text-xs font-bold text-emerald-700 uppercase tracking-wider">{language === 'th' ? 'ยืนยันเรียบร้อย' : 'Verified'}</div>
+              <div className="text-xs font-bold text-emerald-700 uppercase tracking-wider">{uiText(language, 'Verified', 'ยืนยันเรียบร้อย', '確認済み', '已確認', '已确认')}</div>
               <div className="text-xl font-black text-emerald-900 mt-1">{emailHistoryStats.verified}</div>
             </button>
 
@@ -3377,20 +3372,20 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               onClick={() => setEmailVerificationFilter('failed')}
               className={`p-3 rounded-xl border text-left transition-all ${emailVerificationFilter === 'failed' ? 'bg-rose-50 border-rose-500 shadow-sm ring-1 ring-rose-500' : 'bg-white/60 border-rose-200 hover:bg-rose-50/50'}`}
             >
-              <div className="text-xs font-bold text-rose-700 uppercase tracking-wider">{language === 'th' ? 'ส่งไม่สำเร็จ' : 'Failed Send'}</div>
+              <div className="text-xs font-bold text-rose-700 uppercase tracking-wider">{uiText(language, 'Failed Send', 'ส่งไม่สำเร็จ', '送信失敗', '寄送失敗', '发送失败')}</div>
               <div className="text-xl font-black text-rose-900 mt-1">{emailHistoryStats.failed}</div>
             </button>
           </div>
 
           {/* Quick Filter Bar */}
           <div className="px-4 py-3 bg-white border-b border-slate-200 flex flex-wrap items-center gap-2 text-xs font-bold">
-            <span className="text-slate-400 mr-1">{language === 'th' ? 'ตัวกรองสถานะ:' : 'Filter:'}</span>
+            <span className="text-slate-400 mr-1">{uiText(language, 'Filter:', 'ตัวกรองสถานะ:', '絞り込み：', '篩選：', '筛选：')}</span>
             <button
               type="button"
               onClick={() => setEmailVerificationFilter('all')}
               className={`px-3 py-1.5 rounded-lg border transition-all ${emailVerificationFilter === 'all' ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
             >
-              {language === 'th' ? 'ทั้งหมด' : 'All'} ({emailHistoryStats.total})
+              {uiText(language, 'All', 'ทั้งหมด', 'すべて', '全部', '全部')} ({emailHistoryStats.total})
             </button>
             <button
               type="button"
@@ -3398,7 +3393,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               className={`px-3 py-1.5 rounded-lg border transition-all flex items-center space-x-1.5 ${emailVerificationFilter === 'unverified' ? 'bg-amber-600 text-white border-amber-600 shadow-sm font-black' : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'}`}
             >
               <Clock className="w-3.5 h-3.5" />
-              <span>{language === 'th' ? 'ส่งแล้ว (ยังไม่ยืนยัน)' : 'Sent (Unverified)'}</span>
+              <span>{uiText(language, 'Sent (Unverified)', 'ส่งแล้ว (ยังไม่ยืนยัน)', '送信済み（未確認）', '已寄送（未確認）', '已发送（未确认）')}</span>
               <span className="ml-1 bg-amber-200/60 px-1.5 py-0.2 rounded-full text-[10px]">{emailHistoryStats.unverified}</span>
             </button>
             <button
@@ -3406,28 +3401,28 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               onClick={() => setEmailVerificationFilter('waitForVerify')}
               className={`px-3 py-1.5 rounded-lg border transition-all ${emailVerificationFilter === 'waitForVerify' ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
             >
-              {language === 'th' ? 'อยู่ระหว่างรอเช็คอิน (15 นาที)' : 'In Check-in Window'} ({emailHistoryStats.waitForVerify})
+              {uiText(language, 'In Check-in Window', 'อยู่ระหว่างรอเช็คอิน (15 นาที)', 'チェックイン受付中', '報到時段內', '签到时段内')} ({emailHistoryStats.waitForVerify})
             </button>
             <button
               type="button"
               onClick={() => setEmailVerificationFilter('verified')}
               className={`px-3 py-1.5 rounded-lg border transition-all ${emailVerificationFilter === 'verified' ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
             >
-              {language === 'th' ? 'ยืนยันแล้ว' : 'Verified'} ({emailHistoryStats.verified})
+              {uiText(language, 'Verified', 'ยืนยันแล้ว', '確認済み', '已確認', '已确认')} ({emailHistoryStats.verified})
             </button>
             <button
               type="button"
               onClick={() => setEmailVerificationFilter('notVerified')}
               className={`px-3 py-1.5 rounded-lg border transition-all ${emailVerificationFilter === 'notVerified' ? 'bg-rose-600 text-white border-rose-600 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
             >
-              {language === 'th' ? 'ไม่ยืนยัน / หมดเวลา' : 'Expired / Not Verified'} ({emailHistoryStats.notVerified})
+              {uiText(language, 'Expired / Not Verified', 'ไม่ยืนยัน / หมดเวลา', '期限切れ・未確認', '已逾期／未確認', '已过期／未确认')} ({emailHistoryStats.notVerified})
             </button>
             <button
               type="button"
               onClick={() => setEmailVerificationFilter('failed')}
               className={`px-3 py-1.5 rounded-lg border transition-all ${emailVerificationFilter === 'failed' ? 'bg-rose-700 text-white border-rose-700 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
             >
-              {language === 'th' ? 'ส่งไม่สำเร็จ' : 'Failed'} ({emailHistoryStats.failed})
+              {uiText(language, 'Failed', 'ส่งไม่สำเร็จ', '失敗', '失敗', '失败')} ({emailHistoryStats.failed})
             </button>
           </div>
 
@@ -3466,7 +3461,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 ) : filteredEmailHistory.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-6 py-8 text-center text-slate-500 italic">
-                      {language === 'th' ? 'ไม่พบข้อมูลประวัติการส่งอีเมลที่ค้นหา' : 'No matching email records found'}
+                      {uiText(language, 'No matching email records found', 'ไม่พบข้อมูลประวัติการส่งอีเมลที่ค้นหา', '一致するメール履歴はありません', '找不到符合條件的電子郵件紀錄', '找不到匹配的邮件记录')}
                     </td>
                   </tr>
                 ) : (
@@ -3562,10 +3557,10 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                                     type="button"
                                     onClick={() => onVerifyBooking(record.relatedBookingId)}
                                     className="px-2 py-0.5 text-[10px] font-bold bg-emerald-600 text-white rounded hover:bg-emerald-700 transition-all flex items-center shadow-xs"
-                                    title={language === 'th' ? 'ยืนยันการใช้งานห้องแทนผู้ใช้' : 'Verify booking as Admin'}
+                                    title={uiText(language, 'Verify booking as Admin', 'ยืนยันการใช้งานห้องแทนผู้ใช้', '管理者として利用を確認', '以管理員身分確認預約', '以管理员身份确认预订')}
                                   >
                                     <CheckCircle2 className="w-3 h-3 mr-1" />
-                                    {language === 'th' ? 'ยืนยันแทนผู้ใช้' : 'Verify'}
+                                    {uiText(language, 'Verify', 'ยืนยันแทนผู้ใช้', '確認', '確認', '确认')}
                                   </button>
                                 )}
                               </div>
@@ -3585,13 +3580,13 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       {activeTab === 'mascots' && currentUser.role === 'SUPER_ADMIN' && (
         <div className="space-y-6 animate-in fade-in zoom-in-95 duration-200">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="flex items-center text-lg font-black text-slate-900"><Sparkles className="mr-2 h-5 w-5 text-amber-500" />Mascot Assignments</h2>
-            <p className="mt-1 text-sm font-medium text-slate-500">The monthly top five verified bookers automatically receive King Cat, Bunny, Pig, Penguin, and Panda by rank. A Super Admin can manually assign any mascot; the manual choice overrides the automatic reward.</p>
+            <h2 className="flex items-center text-lg font-black text-slate-900"><Sparkles className="mr-2 h-5 w-5 text-amber-500" />{uiText(language, 'Mascot Assignments', 'Mascot Assignments', 'マスコットの割り当て', '吉祥物指派', '吉祥物分配')}</h2>
+            <p className="mt-1 text-sm font-medium text-slate-500">{uiText(language, 'The monthly top five verified bookers automatically receive King Cat, Bunny, Pig, Penguin, and Panda by rank. A Super Admin can manually assign any mascot; the manual choice overrides the automatic reward.', 'The monthly top five verified bookers automatically receive King Cat, Bunny, Pig, Penguin, and Panda by rank. A Super Admin can manually assign any mascot; the manual choice overrides the automatic reward.', '毎月、利用確認済みの予約件数の上位5名に、順位に応じて王様ネコ、ウサギ、ブタ、ペンギン、パンダが自動で割り当てられます。特権管理者が手動で割り当てたマスコットが優先されます。', '每月依已確認預約次數排名，前五名會依序自動獲得貓國王、兔子、小豬、企鵝和貓熊。超級管理員可手動指派任一吉祥物，手動指派優先於自動獎勵。', '每月按已确认预订次数排名，前五名依次自动获得猫国王、兔子、小猪、企鹅和熊猫。超级管理员可手动分配任意吉祥物，手动分配优先于自动奖励。')}</p>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <div className="relative">
-                <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-500">YAGEO email</label>
+                <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-500">{uiText(language, 'YAGEO email', 'YAGEO email', 'YAGEO メールアドレス', 'YAGEO 電子郵件', 'YAGEO 邮箱')}</label>
                 <input
                   type="text"
                   inputMode="email"
@@ -3604,7 +3599,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                   }}
                   onFocus={() => setIsMascotEmailSuggestionsOpen(!selectedMascotMailbox && mascotEmail.trim().length >= 2)}
                   onBlur={() => window.setTimeout(() => setIsMascotEmailSuggestionsOpen(false), 150)}
-                  placeholder="Search name or email..."
+                  placeholder={uiText(language, 'Search name or email...', 'Search name or email...', '名前またはメールアドレスで検索…', '搜尋姓名或電子郵件…', '搜索姓名或邮箱…')}
                   role="combobox"
                   aria-expanded={isMascotEmailSuggestionsOpen}
                   aria-controls="admin-mascot-email-suggestions"
@@ -3617,7 +3612,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                     className="absolute left-0 right-0 top-full z-[80] mt-2 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-2xl"
                   >
                     {isMascotEmailLookupLoading ? (
-                      <div className="px-3 py-3 text-xs font-semibold text-slate-500">Searching YAGEO mailboxes...</div>
+                      <div className="px-3 py-3 text-xs font-semibold text-slate-500">{uiText(language, 'Searching YAGEO mailboxes...', 'Searching YAGEO mailboxes...', 'YAGEO メールボックスを検索中…', '正在搜尋 YAGEO 信箱…', '正在搜索 YAGEO 邮箱…')}</div>
                     ) : mascotEmailSuggestions.length > 0 ? (
                       mascotEmailSuggestions.map(user => {
                         const mailboxEmail = getInternalTestMailboxEmail(user);
@@ -3654,7 +3649,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                         );
                       })
                     ) : (
-                      <div className="px-3 py-3 text-xs font-semibold text-slate-500">No matching YAGEO mailbox found.</div>
+                      <div className="px-3 py-3 text-xs font-semibold text-slate-500">{uiText(language, 'No matching YAGEO mailbox found.', 'No matching YAGEO mailbox found.', '一致する YAGEO メールボックスがありません。', '找不到符合條件的 YAGEO 信箱。', '找不到匹配的 YAGEO 邮箱。')}</div>
                     )}
                   </div>
                 )}
@@ -3664,73 +3659,73 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                       {getInternalTestMailboxInitials(selectedMascotMailbox)}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-black text-emerald-950">Selected: {selectedMascotMailbox.displayName || mascotEmail}</span>
+                      <span className="block truncate text-sm font-black text-emerald-950">{uiText(language, 'Selected:', 'Selected:', '選択済み：', '已選取：', '已选择：')} {selectedMascotMailbox.displayName || mascotEmail}</span>
                       <span className="block truncate text-xs font-semibold text-emerald-800">{mascotEmail}</span>
                       {getInternalTestMailboxRoleLine(selectedMascotMailbox) && (
                         <span className="block truncate text-[11px] font-bold uppercase tracking-wide text-emerald-700">{getInternalTestMailboxRoleLine(selectedMascotMailbox)}</span>
                       )}
                     </span>
-                    <button type="button" onClick={() => { setSelectedMascotMailbox(null); setMascotEmail(''); }} className="rounded-lg p-1 text-emerald-700 hover:bg-emerald-100" title="Clear selected mailbox" aria-label="Clear selected mailbox">
+                    <button type="button" onClick={() => { setSelectedMascotMailbox(null); setMascotEmail(''); }} className="rounded-lg p-1 text-emerald-700 hover:bg-emerald-100" title={uiText(language, 'Clear selected mailbox', 'Clear selected mailbox', 'メールボックスの選択を解除', '清除選取的信箱', '清除选中的邮箱')} aria-label={uiText(language, 'Clear selected mailbox', 'Clear selected mailbox', 'メールボックスの選択を解除', '清除選取的信箱', '清除选中的邮箱')}>
                       <X className="h-4 w-4" />
                     </button>
                   </div>
                 )}
-                <p className="mt-1 text-[11px] font-medium text-slate-400">Search by name or email, then select a mailbox before assigning.</p>
+                <p className="mt-1 text-[11px] font-medium text-slate-400">{uiText(language, 'Search by name or email, then select a mailbox before assigning.', 'Search by name or email, then select a mailbox before assigning.', '名前またはメールアドレスで検索し、割り当て先のメールボックスを選択してください。', '依姓名或電子郵件搜尋，然後選取要指派的信箱。', '按姓名或邮箱搜索，然后选择要分配的邮箱。')}</p>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-500">Animated mascot</label>
+                <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-500">{uiText(language, 'Animated mascot', 'Animated mascot', 'アニメーション付きマスコット', '動態吉祥物', '动态吉祥物')}</label>
                 <select value={mascotId} onChange={(event) => setMascotId(event.target.value as MascotId)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500">
-                  {MASCOT_OPTIONS.map((mascot) => <option key={mascot.id} value={mascot.id}>{mascot.emoji} {mascot.label}</option>)}
+                  {MASCOT_OPTIONS.map((mascot) => <option key={mascot.id} value={mascot.id}>{mascot.emoji} {getMascotLabel(mascot)}</option>)}
                 </select>
               </div>
               <div className="flex items-end">
                 <button type="button" disabled={isSavingMascot} onClick={handleSaveMascotAssignment} className="inline-flex w-full items-center justify-center rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-brand-600 disabled:cursor-wait disabled:opacity-60">
-                  <Save className="mr-2 h-4 w-4" />{isSavingMascot ? 'Saving...' : 'Assign mascot'}
+                  <Save className="mr-2 h-4 w-4" />{isSavingMascot ? uiText(language, 'Saving...', 'Saving...', '保存中…', '儲存中…', '保存中…') : uiText(language, 'Assign mascot', 'Assign mascot', 'マスコットを割り当てる', '指派吉祥物', '分配吉祥物')}
                 </button>
               </div>
             </div>
             <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-5">
-              {MASCOT_OPTIONS.map((mascot) => <div key={mascot.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center"><div className={`${mascot.animation} flex h-11 items-center justify-center text-3xl`}><MascotIcon mascotId={mascot.id} size={42} /></div><div className="mt-1 text-xs font-bold text-slate-700">{mascot.label}</div></div>)}
+              {MASCOT_OPTIONS.map((mascot) => <div key={mascot.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center"><div className={`${mascot.animation} flex h-11 items-center justify-center text-3xl`}><MascotIcon mascotId={mascot.id} size={42} /></div><div className="mt-1 text-xs font-bold text-slate-700">{getMascotLabel(mascot)}</div></div>)}
             </div>
           </div>
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="flex items-center justify-between border-b border-slate-200 p-4">
-              <h3 className="font-bold text-slate-900">Current assignments</h3>
+              <h3 className="font-bold text-slate-900">{uiText(language, 'Current assignments', 'Current assignments', '現在の割り当て', '目前指派', '当前分配')}</h3>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-400">{adminMascotAssignments.length} assigned</span>
-                <button type="button" onClick={() => void loadAdminMascotAssignments()} disabled={isAdminMascotAssignmentsLoading} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:cursor-wait disabled:opacity-50" title="Refresh mascot assignments" aria-label="Refresh mascot assignments">
+                <span className="text-xs font-bold text-slate-400">{adminMascotAssignments.length} {uiText(language, 'assigned', 'assigned', '件割り当て済み', '筆已指派', '条已分配')}</span>
+                <button type="button" onClick={() => void loadAdminMascotAssignments()} disabled={isAdminMascotAssignmentsLoading} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:cursor-wait disabled:opacity-50" title={uiText(language, 'Refresh mascot assignments', 'Refresh mascot assignments', 'マスコットの割り当て一覧を更新', '重新整理吉祥物指派', '刷新吉祥物分配')} aria-label={uiText(language, 'Refresh mascot assignments', 'Refresh mascot assignments', 'マスコットの割り当て一覧を更新', '重新整理吉祥物指派', '刷新吉祥物分配')}>
                   <RefreshCw className={`h-4 w-4 ${isAdminMascotAssignmentsLoading ? 'animate-spin' : ''}`} />
                 </button>
               </div>
             </div>
             {adminMascotAssignmentsError && (
               <div className="border-b border-amber-200 bg-amber-50 px-5 py-3 text-xs font-semibold text-amber-800">
-                Could not refresh assignments: {adminMascotAssignmentsError}
+                {uiText(language, 'Could not refresh assignments:', 'Could not refresh assignments:', '割り当てを更新できませんでした：', '無法重新整理指派：', '无法刷新分配：')} {adminMascotAssignmentsError}
               </div>
             )}
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
-                  <tr><th className="px-5 py-3">User email</th><th className="px-5 py-3">Mascot</th><th className="px-5 py-3">Assigned by</th><th className="px-5 py-3 text-right">Action</th></tr>
+                  <tr><th className="px-5 py-3">{uiText(language, 'User email', 'User email', 'ユーザーのメールアドレス', '使用者電子郵件', '用户邮箱')}</th><th className="px-5 py-3">{uiText(language, 'Mascot', 'Mascot', 'マスコット', '吉祥物', '吉祥物')}</th><th className="px-5 py-3">{uiText(language, 'Assigned by', 'Assigned by', '割り当てた管理者', '指派者', '分配者')}</th><th className="px-5 py-3 text-right">{uiText(language, 'Action', 'Action', '操作', '操作', '操作')}</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {isAdminMascotAssignmentsLoading && adminMascotAssignments.length === 0 ? (
-                    <tr><td colSpan={4} className="px-5 py-8 text-center text-sm font-semibold text-slate-400">Loading current assignments...</td></tr>
+                    <tr><td colSpan={4} className="px-5 py-8 text-center text-sm font-semibold text-slate-400">{uiText(language, 'Loading current assignments...', 'Loading current assignments...', '現在の割り当てを読み込み中…', '正在載入目前的指派…', '正在加载当前分配…')}</td></tr>
                   ) : adminMascotAssignments.length === 0 ? (
-                    <tr><td colSpan={4} className="px-5 py-8 text-center text-sm font-semibold text-slate-400">No mascot assignments yet.</td></tr>
+                    <tr><td colSpan={4} className="px-5 py-8 text-center text-sm font-semibold text-slate-400">{uiText(language, 'No mascot assignments yet.', 'No mascot assignments yet.', 'マスコットの割り当てはまだありません。', '目前尚無吉祥物指派。', '暂无吉祥物分配。')}</td></tr>
                   ) : adminMascotAssignments.map((assignment) => {
                     const mascot = getMascotOption(assignment.mascotId);
                     return (
                       <tr key={assignment.email}>
                         <td className="px-5 py-4 font-semibold text-slate-700">{assignment.email}</td>
-                        <td className="px-5 py-4 font-bold text-slate-800"><MascotIcon mascotId={assignment.mascotId} size={24} className="mr-1" />{mascot?.label || assignment.mascotId}</td>
+                        <td className="px-5 py-4 font-bold text-slate-800"><MascotIcon mascotId={assignment.mascotId} size={24} className="mr-1" />{mascot ? getMascotLabel(mascot) : assignment.mascotId}</td>
                         <td className="px-5 py-4 text-xs font-semibold text-slate-500">
                           <div>{assignment.updatedBy || '-'}</div>
-                          {assignment.updatedAt && <div className="mt-0.5 text-[11px] text-slate-400">{new Date(assignment.updatedAt).toLocaleString()}</div>}
+                          {assignment.updatedAt && <div className="mt-0.5 text-[11px] text-slate-400">{new Date(assignment.updatedAt).toLocaleString(isLegacyLocale ? undefined : localeOf(language))}</div>}
                         </td>
                         <td className="px-5 py-4 text-right whitespace-nowrap">
-                          <button type="button" onClick={() => { setSelectedMascotMailbox(null); setMascotEmail(assignment.email); setMascotId(assignment.mascotId as MascotId); }} className="rounded-lg px-3 py-1.5 text-xs font-bold text-brand-600 hover:bg-brand-50">Edit</button>
-                          <button type="button" disabled={isSavingMascot} onClick={() => void handleRemoveMascotAssignment(assignment.email)} className="ml-2 rounded-lg px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50">Remove</button>
+                          <button type="button" onClick={() => { setSelectedMascotMailbox(null); setMascotEmail(assignment.email); setMascotId(assignment.mascotId as MascotId); }} className="rounded-lg px-3 py-1.5 text-xs font-bold text-brand-600 hover:bg-brand-50">{uiText(language, 'Edit', 'Edit', '編集', '編輯', '编辑')}</button>
+                          <button type="button" disabled={isSavingMascot} onClick={() => void handleRemoveMascotAssignment(assignment.email)} className="ml-2 rounded-lg px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50">{uiText(language, 'Remove', 'Remove', '削除', '移除', '移除')}</button>
                         </td>
                       </tr>
                     );
@@ -3749,18 +3744,18 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               <div>
                 <h2 className="font-bold text-slate-900 flex items-center">
                   <Megaphone className="w-4 h-4 mr-2 text-brand-500" />
-                  Announcement Modal
+                  {uiText(language, 'Announcement Modal', 'Announcement Modal', 'お知らせの管理', '公告視窗', '公告弹窗')}
                 </h2>
-                <p className="text-xs text-slate-500 font-medium mt-1">Create scheduled website announcements with page, audience, and priority targeting.</p>
+                <p className="text-xs text-slate-500 font-medium mt-1">{uiText(language, 'Create scheduled website announcements with page, audience, and priority targeting.', 'Create scheduled website announcements with page, audience, and priority targeting.', '表示ページ、対象者、優先順位を指定し、公開日時を設定したお知らせを作成できます。', '建立排程網站公告，並指定顯示頁面、對象和優先順序。', '创建定时网站公告，并指定显示页面、受众和优先级。')}</p>
               </div>
               <div className="flex gap-2">
                 <button type="button" onClick={() => void loadAnnouncements()} disabled={isAnnouncementLoading} className="inline-flex items-center justify-center px-3 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-bold disabled:opacity-60">
                   <RefreshCw className={`w-4 h-4 mr-1.5 ${isAnnouncementLoading ? 'animate-spin' : ''}`} />
-                  Refresh
+                  {uiText(language, 'Refresh', 'Refresh', '更新', '重新整理', '刷新')}
                 </button>
                 <button type="button" onClick={() => { setAnnouncementForm(createDefaultAnnouncementForm()); setAnnouncementFormErrors({}); }} className="inline-flex items-center justify-center px-3 py-2 rounded-lg bg-brand-500 text-white hover:bg-brand-600 text-xs font-bold">
                   <Plus className="w-4 h-4 mr-1.5" />
-                  New
+                  {uiText(language, 'New', 'New', '新規', '新增', '新建')}
                 </button>
               </div>
             </div>
@@ -3769,19 +3764,19 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               <form onSubmit={handleAnnouncementSubmit} className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="md:col-span-2">
-                    <label className="block text-xs font-bold text-slate-600 mb-1">Announcement title <span className="text-rose-500">*</span></label>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">{uiText(language, 'Announcement title', 'Announcement title', 'お知らせのタイトル', '公告標題', '公告标题')} <span className="text-rose-500">*</span></label>
                     <input value={announcementForm.title} onChange={(event) => setAnnouncementForm(prev => ({ ...prev, title: event.target.value }))} className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 font-medium ${announcementFormErrors.title ? 'border-rose-300 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'}`} maxLength={160} />
                     {announcementFormErrors.title && <p className="mt-1 text-xs font-semibold text-rose-600">{announcementFormErrors.title}</p>}
                   </div>
 
                   <div className="md:col-span-2">
-                    <label className="block text-xs font-bold text-slate-600 mb-1">Message <span className="text-rose-500">*</span></label>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">{uiText(language, 'Message', 'Message', '本文', '訊息', '消息')} <span className="text-rose-500">*</span></label>
                     <textarea value={announcementForm.message} onChange={(event) => setAnnouncementForm(prev => ({ ...prev, message: event.target.value }))} className={`w-full min-h-[120px] px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 font-medium resize-y ${announcementFormErrors.message ? 'border-rose-300 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'}`} maxLength={2000} />
                     {announcementFormErrors.message && <p className="mt-1 text-xs font-semibold text-rose-600">{announcementFormErrors.message}</p>}
                   </div>
 
                   <div className="md:col-span-2">
-                    <label className="block text-xs font-bold text-slate-600 mb-2">Decorate icon category</label>
+                    <label className="block text-xs font-bold text-slate-600 mb-2">{uiText(language, 'Decorate icon category', 'Decorate icon category', 'アイコンのカテゴリ', '圖示類別', '图标类别')}</label>
                     <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
                       {ANNOUNCEMENT_CATEGORY_OPTIONS.map(option => {
                         const Icon = option.Icon;
@@ -3797,8 +3792,8 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                               <Icon className="h-4 w-4" />
                             </span>
                             <span className="min-w-0">
-                              <span className="block text-sm font-black">{option.label}</span>
-                              <span className="block truncate text-[11px] font-bold opacity-70">{option.helper}</span>
+                              <span className="block text-sm font-black">{formatOption(option.label, option.localized)}</span>
+                              <span className="block truncate text-[11px] font-bold opacity-70">{formatOption(option.helper, option.localizedHelper)}</span>
                             </span>
                           </button>
                         );
@@ -3808,37 +3803,37 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">Optional image URL</label>
-                    <input value={announcementForm.imageUrl} onChange={(event) => setAnnouncementForm(prev => ({ ...prev, imageUrl: event.target.value }))} placeholder="https://... or /image.png" className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 font-medium ${announcementFormErrors.imageUrl ? 'border-rose-300 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'}`} />
+                    <label className="block text-xs font-bold text-slate-600 mb-1">{uiText(language, 'Optional image URL', 'Optional image URL', '画像の URL（任意）', '圖片網址（選填）', '图片链接（选填）')}</label>
+                    <input value={announcementForm.imageUrl} onChange={(event) => setAnnouncementForm(prev => ({ ...prev, imageUrl: event.target.value }))} placeholder={uiText(language, 'https://... or /image.png', 'https://... or /image.png', 'https://... または /image.png', 'https://... 或 /image.png', 'https://... 或 /image.png')} className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 font-medium ${announcementFormErrors.imageUrl ? 'border-rose-300 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'}`} />
                     {announcementFormErrors.imageUrl && <p className="mt-1 text-xs font-semibold text-rose-600">{announcementFormErrors.imageUrl}</p>}
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">Priority</label>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">{uiText(language, 'Priority', 'Priority', '優先順位', '優先順序', '优先级')}</label>
                     <input type="number" min={0} max={9999} step={1} value={announcementForm.priority} onChange={(event) => setAnnouncementForm(prev => ({ ...prev, priority: event.target.value }))} className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 font-medium ${announcementFormErrors.priority ? 'border-rose-300 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'}`} />
                     {announcementFormErrors.priority && <p className="mt-1 text-xs font-semibold text-rose-600">{announcementFormErrors.priority}</p>}
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">Button text</label>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">{uiText(language, 'Button text', 'Button text', 'ボタンの表示文言', '按鈕文字', '按钮文字')}</label>
                     <input value={announcementForm.buttonText} onChange={(event) => setAnnouncementForm(prev => ({ ...prev, buttonText: event.target.value }))} className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 font-medium ${announcementFormErrors.buttonText ? 'border-rose-300 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'}`} maxLength={80} />
                     {announcementFormErrors.buttonText && <p className="mt-1 text-xs font-semibold text-rose-600">{announcementFormErrors.buttonText}</p>}
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">Button URL</label>
-                    <input value={announcementForm.buttonUrl} onChange={(event) => setAnnouncementForm(prev => ({ ...prev, buttonUrl: event.target.value }))} placeholder="https://... or /dashboard" className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 font-medium ${announcementFormErrors.buttonUrl ? 'border-rose-300 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'}`} />
+                    <label className="block text-xs font-bold text-slate-600 mb-1">{uiText(language, 'Button URL', 'Button URL', 'ボタンの URL', '按鈕連結', '按钮链接')}</label>
+                    <input value={announcementForm.buttonUrl} onChange={(event) => setAnnouncementForm(prev => ({ ...prev, buttonUrl: event.target.value }))} placeholder={uiText(language, 'https://... or /dashboard', 'https://... or /dashboard', 'https://... または /dashboard', 'https://... 或 /dashboard', 'https://... 或 /dashboard')} className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 font-medium ${announcementFormErrors.buttonUrl ? 'border-rose-300 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'}`} />
                     {announcementFormErrors.buttonUrl && <p className="mt-1 text-xs font-semibold text-rose-600">{announcementFormErrors.buttonUrl}</p>}
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">Start date and time <span className="text-rose-500">*</span></label>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">{uiText(language, 'Start date and time', 'Start date and time', '開始日時', '開始日期與時間', '开始日期和时间')} <span className="text-rose-500">*</span></label>
                     <input type="datetime-local" value={announcementForm.startAt} onChange={(event) => setAnnouncementForm(prev => ({ ...prev, startAt: event.target.value }))} className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 font-semibold ${announcementFormErrors.startAt ? 'border-rose-300 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'}`} />
                     {announcementFormErrors.startAt && <p className="mt-1 text-xs font-semibold text-rose-600">{announcementFormErrors.startAt}</p>}
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">End date and time <span className="text-rose-500">*</span></label>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">{uiText(language, 'End date and time', 'End date and time', '終了日時', '結束日期與時間', '结束日期和时间')} <span className="text-rose-500">*</span></label>
                     <input type="datetime-local" value={announcementForm.endAt} onChange={(event) => setAnnouncementForm(prev => ({ ...prev, endAt: event.target.value }))} className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 font-semibold ${announcementFormErrors.endAt ? 'border-rose-300 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'}`} />
                     {announcementFormErrors.endAt && <p className="mt-1 text-xs font-semibold text-rose-600">{announcementFormErrors.endAt}</p>}
                   </div>
@@ -3846,25 +3841,25 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
 
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                   <div className="rounded-xl border border-slate-200 p-4">
-                    <div className="text-xs font-bold text-slate-600 mb-3">Status</div>
-                    <label className="flex items-center gap-2 text-sm font-bold text-slate-700"><input type="checkbox" checked={announcementForm.isActive} onChange={(event) => setAnnouncementForm(prev => ({ ...prev, isActive: event.target.checked }))} className="h-4 w-4 rounded border-slate-300 text-brand-500 focus:ring-brand-500" />Active / published</label>
-                    <label className="mt-3 flex items-center gap-2 text-sm font-bold text-slate-700"><input type="checkbox" checked={announcementForm.showOnce} onChange={(event) => setAnnouncementForm(prev => ({ ...prev, showOnce: event.target.checked }))} className="h-4 w-4 rounded border-slate-300 text-brand-500 focus:ring-brand-500" />Show once per user</label>
+                    <div className="text-xs font-bold text-slate-600 mb-3">{uiText(language, 'Status', 'Status', 'ステータス', '狀態', '状态')}</div>
+                    <label className="flex items-center gap-2 text-sm font-bold text-slate-700"><input type="checkbox" checked={announcementForm.isActive} onChange={(event) => setAnnouncementForm(prev => ({ ...prev, isActive: event.target.checked }))} className="h-4 w-4 rounded border-slate-300 text-brand-500 focus:ring-brand-500" />{uiText(language, 'Active / published', 'Active / published', '有効・公開済み', '啟用／發布', '启用／发布')}</label>
+                    <label className="mt-3 flex items-center gap-2 text-sm font-bold text-slate-700"><input type="checkbox" checked={announcementForm.showOnce} onChange={(event) => setAnnouncementForm(prev => ({ ...prev, showOnce: event.target.checked }))} className="h-4 w-4 rounded border-slate-300 text-brand-500 focus:ring-brand-500" />{uiText(language, 'Show once per user', 'Show once per user', '各ユーザーに一度だけ表示', '每位使用者僅顯示一次', '每位用户仅显示一次')}</label>
                   </div>
 
                   <div className="rounded-xl border border-slate-200 p-4">
-                    <div className="text-xs font-bold text-slate-600 mb-3">Target audience</div>
+                    <div className="text-xs font-bold text-slate-600 mb-3">{uiText(language, 'Target audience', 'Target audience', '対象者', '目標對象', '目标受众')}</div>
                     <div className="space-y-2">
                       {ANNOUNCEMENT_AUDIENCE_OPTIONS.map(option => (
-                        <label key={option.value} className="flex items-center gap-2 text-sm font-bold text-slate-700"><input type="radio" name="announcement-audience" value={option.value} checked={announcementForm.audience === option.value} onChange={() => setAnnouncementForm(prev => ({ ...prev, audience: option.value }))} className="h-4 w-4 border-slate-300 text-brand-500 focus:ring-brand-500" />{option.label}</label>
+                        <label key={option.value} className="flex items-center gap-2 text-sm font-bold text-slate-700"><input type="radio" name="announcement-audience" value={option.value} checked={announcementForm.audience === option.value} onChange={() => setAnnouncementForm(prev => ({ ...prev, audience: option.value }))} className="h-4 w-4 border-slate-300 text-brand-500 focus:ring-brand-500" />{formatOption(option.label, option.localized)}</label>
                       ))}
                     </div>
                   </div>
 
                   <div className="rounded-xl border border-slate-200 p-4">
-                    <div className="text-xs font-bold text-slate-600 mb-3">Target pages</div>
+                    <div className="text-xs font-bold text-slate-600 mb-3">{uiText(language, 'Target pages', 'Target pages', '表示対象ページ', '目標頁面', '目标页面')}</div>
                     <div className="grid grid-cols-1 gap-2">
                       {ANNOUNCEMENT_TARGET_OPTIONS.map(option => (
-                        <label key={option.value} className="flex items-center gap-2 text-sm font-bold text-slate-700"><input type="checkbox" checked={announcementForm.targetPages.includes(option.value)} onChange={() => toggleAnnouncementTargetPage(option.value)} className="h-4 w-4 rounded border-slate-300 text-brand-500 focus:ring-brand-500" />{option.label}</label>
+                        <label key={option.value} className="flex items-center gap-2 text-sm font-bold text-slate-700"><input type="checkbox" checked={announcementForm.targetPages.includes(option.value)} onChange={() => toggleAnnouncementTargetPage(option.value)} className="h-4 w-4 rounded border-slate-300 text-brand-500 focus:ring-brand-500" />{formatOption(option.label, option.localized)}</label>
                       ))}
                     </div>
                     {announcementFormErrors.targetPages && <p className="mt-2 text-xs font-semibold text-rose-600">{announcementFormErrors.targetPages}</p>}
@@ -3872,13 +3867,13 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-3 pt-2">
-                  <button type="submit" disabled={isSavingAnnouncement} className="inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-brand-500 text-white hover:bg-brand-600 transition-colors font-bold disabled:opacity-60 disabled:cursor-wait">{isSavingAnnouncement ? <RefreshCw className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}{announcementForm.id ? 'Save changes' : 'Create announcement'}</button>
-                  <button type="button" onClick={() => setAnnouncementPreview(announcementForm)} className="inline-flex items-center justify-center px-4 py-2.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors font-bold"><Eye className="w-4 h-4 mr-2" />Preview</button>
+                  <button type="submit" disabled={isSavingAnnouncement} className="inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-brand-500 text-white hover:bg-brand-600 transition-colors font-bold disabled:opacity-60 disabled:cursor-wait">{isSavingAnnouncement ? <RefreshCw className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}{announcementForm.id ? uiText(language, 'Save changes', 'Save changes', '変更を保存', '儲存變更', '保存更改') : uiText(language, 'Create announcement', 'Create announcement', 'お知らせを作成', '建立公告', '创建公告')}</button>
+                  <button type="button" onClick={() => setAnnouncementPreview(announcementForm)} className="inline-flex items-center justify-center px-4 py-2.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors font-bold"><Eye className="w-4 h-4 mr-2" />{uiText(language, 'Preview', 'Preview', 'プレビュー', '預覽', '预览')}</button>
                 </div>
               </form>
 
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 h-fit">
-                <div className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">Live Preview</div>
+                <div className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">{uiText(language, 'Live Preview', 'Live Preview', 'リアルタイムプレビュー', '即時預覽', '实时预览')}</div>
                 <div className="rounded-2xl bg-white shadow-lg border border-slate-200 overflow-hidden">
                   {announcementForm.imageUrl && <img src={announcementForm.imageUrl} alt="" className="h-40 w-full object-cover bg-slate-100" />}
                   <div className="p-5">
@@ -3890,12 +3885,12 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                           <span className={`mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full ${meta.iconClass}`}>
                             <Icon className="h-3.5 w-3.5" />
                           </span>
-                          {meta.label}
+                          {formatOption(meta.label, meta.localized)}
                         </div>
                       );
                     })()}
-                    <h3 className="text-xl font-black text-slate-900 break-words">{announcementForm.title || 'Announcement title'}</h3>
-                    <p className="mt-2 whitespace-pre-line text-sm font-semibold leading-6 text-slate-600 break-words">{announcementForm.message || 'Message preview appears here.'}</p>
+                    <h3 className="text-xl font-black text-slate-900 break-words">{announcementForm.title || uiText(language, 'Announcement title', 'Announcement title', 'お知らせのタイトル', '公告標題', '公告标题')}</h3>
+                    <p className="mt-2 whitespace-pre-line text-sm font-semibold leading-6 text-slate-600 break-words">{announcementForm.message || uiText(language, 'Message preview appears here.', 'Message preview appears here.', 'ここに本文のプレビューが表示されます。', '訊息預覽會顯示在此處。', '消息预览会显示在此处。')}</p>
                     {announcementForm.buttonText && <div className={`mt-4 inline-flex rounded-lg px-4 py-2 text-sm font-bold text-white ${getAnnouncementCategoryMeta(announcementForm.category).ctaClass}`}>{announcementForm.buttonText}</div>}
                   </div>
                 </div>
@@ -3905,17 +3900,17 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
 
           <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
             <div className="p-5 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="font-bold text-slate-900">All announcements</h3>
-              <span className="text-xs font-bold text-slate-400">{announcements.length} total</span>
+              <h3 className="font-bold text-slate-900">{uiText(language, 'All announcements', 'All announcements', 'すべてのお知らせ', '所有公告', '所有公告')}</h3>
+              <span className="text-xs font-bold text-slate-400">{announcements.length} {uiText(language, 'total', 'total', '件', '筆', '条')}</span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1080px] text-sm text-left">
                 <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200">
-                  <tr><th className="px-5 py-3">Title</th><th className="px-5 py-3">Category</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Schedule</th><th className="px-5 py-3">Audience</th><th className="px-5 py-3">Pages</th><th className="px-5 py-3">Priority</th><th className="px-5 py-3 text-right">Actions</th></tr>
+                  <tr><th className="px-5 py-3">{uiText(language, 'Title', 'Title', 'タイトル', '標題', '标题')}</th><th className="px-5 py-3">{uiText(language, 'Category', 'Category', 'カテゴリ', '類別', '类别')}</th><th className="px-5 py-3">{uiText(language, 'Status', 'Status', 'ステータス', '狀態', '状态')}</th><th className="px-5 py-3">{uiText(language, 'Schedule', 'Schedule', '公開期間', '排程', '计划')}</th><th className="px-5 py-3">{uiText(language, 'Audience', 'Audience', '対象者', '對象', '受众')}</th><th className="px-5 py-3">{uiText(language, 'Pages', 'Pages', 'ページ', '頁面', '页面')}</th><th className="px-5 py-3">{uiText(language, 'Priority', 'Priority', '優先順位', '優先順序', '优先级')}</th><th className="px-5 py-3 text-right">{uiText(language, 'Actions', 'Actions', '操作', '操作', '操作')}</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-medium">
                   {announcements.length === 0 ? (
-                    <tr><td colSpan={8} className="px-5 py-8 text-center text-slate-400 font-bold">{isAnnouncementLoading ? 'Loading announcements...' : 'No announcements yet.'}</td></tr>
+                    <tr><td colSpan={8} className="px-5 py-8 text-center text-slate-400 font-bold">{isAnnouncementLoading ? uiText(language, 'Loading announcements...', 'Loading announcements...', 'お知らせを読み込み中…', '正在載入公告…', '正在加载公告…') : uiText(language, 'No announcements yet.', 'No announcements yet.', 'お知らせはまだありません。', '目前尚無公告。', '暂无公告。')}</td></tr>
                   ) : announcements.map(announcement => {
                     const now = Date.now();
                     const isScheduled = announcement.startAt.getTime() > now;
@@ -3927,18 +3922,18 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                     return (
                       <tr key={announcement.id} className="hover:bg-slate-50">
                         <td className="px-5 py-4"><div className="font-bold text-slate-900 max-w-[260px] truncate">{announcement.title}</div><div className="text-xs text-slate-400 font-mono mt-0.5">{announcement.id}</div></td>
-                        <td className="px-5 py-4"><span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-bold ${categoryMeta.badgeClass}`}><CategoryIcon className="mr-1.5 h-3.5 w-3.5" />{categoryMeta.label}</span></td>
-                        <td className="px-5 py-4"><span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold ${statusClass}`}>{statusLabel}</span></td>
-                        <td className="px-5 py-4 text-xs text-slate-600 font-bold"><div>{formatDate(announcement.startAt, language)} {announcement.startAt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</div><div className="text-slate-400">to {formatDate(announcement.endAt, language)} {announcement.endAt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</div></td>
-                        <td className="px-5 py-4 text-xs font-bold text-slate-600">{announcement.audience}</td>
-                        <td className="px-5 py-4 text-xs font-bold text-slate-600 max-w-[180px] truncate">{announcement.targetPages.join(', ')}</td>
+                        <td className="px-5 py-4"><span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-bold ${categoryMeta.badgeClass}`}><CategoryIcon className="mr-1.5 h-3.5 w-3.5" />{formatOption(categoryMeta.label, categoryMeta.localized)}</span></td>
+                        <td className="px-5 py-4"><span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold ${statusClass}`}>{statusLabel === 'Live' ? uiText(language, 'Live', 'Live', '公開中', '發布中', '发布中') : statusLabel === 'Scheduled' ? uiText(language, 'Scheduled', 'Scheduled', '公開予定', '已排程', '已排期') : statusLabel === 'Expired' ? uiText(language, 'Expired', 'Expired', '期限切れ', '已到期', '已到期') : uiText(language, 'Inactive', 'Inactive', '無効', '已停用', '已停用')}</span></td>
+                        <td className="px-5 py-4 text-xs text-slate-600 font-bold"><div>{formatDate(announcement.startAt, language)} {announcement.startAt.toLocaleTimeString(isLegacyLocale ? 'en-GB' : localeOf(language), { hour: '2-digit', minute: '2-digit' })}</div><div className="text-slate-400">{uiText(language, 'to', 'to', '〜', '至', '至')} {formatDate(announcement.endAt, language)} {announcement.endAt.toLocaleTimeString(isLegacyLocale ? 'en-GB' : localeOf(language), { hour: '2-digit', minute: '2-digit' })}</div></td>
+                        <td className="px-5 py-4 text-xs font-bold text-slate-600">{isLegacyLocale ? announcement.audience : getAnnouncementAudienceLabel(announcement.audience)}</td>
+                        <td className="px-5 py-4 text-xs font-bold text-slate-600 max-w-[180px] truncate">{(isLegacyLocale ? announcement.targetPages : announcement.targetPages.map(getAnnouncementTargetLabel)).join(', ')}</td>
                         <td className="px-5 py-4 text-xs font-black text-slate-800">{announcement.priority}</td>
                         <td className="px-5 py-4">
                           <div className="flex justify-end gap-1">
-                            <button type="button" onClick={() => setAnnouncementPreview(announcementToForm(announcement))} className="p-2 rounded-lg text-slate-400 hover:text-sky-600 hover:bg-sky-50" title="Preview"><Eye className="w-4 h-4" /></button>
-                            <button type="button" onClick={() => { setAnnouncementForm(announcementToForm(announcement)); setAnnouncementFormErrors({}); }} className="p-2 rounded-lg text-slate-400 hover:text-brand-600 hover:bg-brand-50" title="Edit"><Edit className="w-4 h-4" /></button>
-                            <button type="button" onClick={() => handleAnnouncementStatusChange(announcement, !announcement.isActive)} className={`p-2 rounded-lg ${announcement.isActive ? 'text-slate-400 hover:text-amber-600 hover:bg-amber-50' : 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50'}`} title={announcement.isActive ? 'Disable' : 'Publish'}>{announcement.isActive ? <XCircle className="w-4 h-4" /> : <Check className="w-4 h-4" />}</button>
-                            <button type="button" onClick={() => handleDeleteAnnouncement(announcement)} className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50" title="Delete"><Trash2 className="w-4 h-4" /></button>
+                            <button type="button" onClick={() => setAnnouncementPreview(announcementToForm(announcement))} className="p-2 rounded-lg text-slate-400 hover:text-sky-600 hover:bg-sky-50" title={uiText(language, 'Preview', 'Preview', 'プレビュー', '預覽', '预览')}><Eye className="w-4 h-4" /></button>
+                            <button type="button" onClick={() => { setAnnouncementForm(announcementToForm(announcement)); setAnnouncementFormErrors({}); }} className="p-2 rounded-lg text-slate-400 hover:text-brand-600 hover:bg-brand-50" title={uiText(language, 'Edit', 'Edit', '編集', '編輯', '编辑')}><Edit className="w-4 h-4" /></button>
+                            <button type="button" onClick={() => handleAnnouncementStatusChange(announcement, !announcement.isActive)} className={`p-2 rounded-lg ${announcement.isActive ? 'text-slate-400 hover:text-amber-600 hover:bg-amber-50' : 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50'}`} title={announcement.isActive ? uiText(language, 'Disable', 'Disable', '無効にする', '停用', '停用') : uiText(language, 'Publish', 'Publish', '公開する', '發布', '发布')}>{announcement.isActive ? <XCircle className="w-4 h-4" /> : <Check className="w-4 h-4" />}</button>
+                            <button type="button" onClick={() => handleDeleteAnnouncement(announcement)} className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50" title={uiText(language, 'Delete', 'Delete', '削除', '刪除', '删除')}><Trash2 className="w-4 h-4" /></button>
                           </div>
                         </td>
                       </tr>
@@ -3956,9 +3951,9 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
           <div className="p-5 border-b border-slate-200">
             <h2 className="font-bold text-slate-800 flex items-center">
               <Wrench className="w-4 h-4 mr-2 text-brand-500" />
-              Internal Tools
+              {uiText(language, 'Internal Tools', 'Internal Tools', '内部ツール', '內部工具', '内部工具')}
             </h2>
-            <p className="text-xs text-slate-500 font-medium mt-1">Admin-only utilities for email delivery checks and booking verification status changes.</p>
+            <p className="text-xs text-slate-500 font-medium mt-1">{uiText(language, 'Admin-only utilities for email delivery checks and booking verification status changes.', 'Admin-only utilities for email delivery checks and booking verification status changes.', 'メールの配信確認と予約の利用確認ステータスを変更する管理者専用ツールです。', '限管理員使用，可測試郵件寄送及更改預約確認狀態。', '仅管理员可用，可测试邮件发送并更改预订确认状态。')}</p>
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-4 gap-5 p-5">
@@ -3966,13 +3961,13 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               <div>
                 <h3 className="text-sm font-bold text-slate-900 flex items-center">
                   <Mail className="w-4 h-4 mr-2 text-brand-500" />
-                  Mail Send Test
+                  {uiText(language, 'Mail Send Test', 'Mail Send Test', 'メール送信テスト', '測試郵件寄送', '测试邮件发送')}
                 </h3>
-                <p className="text-xs text-slate-500 font-medium mt-1">Send the booking detail template to a test recipient using sample room and time data. No real name, email, or booking ID is included in the template.</p>
+                <p className="text-xs text-slate-500 font-medium mt-1">{uiText(language, 'Send the booking detail template to a test recipient using sample room and time data. No real name, email, or booking ID is included in the template.', 'Send the booking detail template to a test recipient using sample room and time data. No real name, email, or booking ID is included in the template.', 'サンプルの会議室と時刻を使った予約詳細メールをテスト宛先に送信します。テンプレートに実際の氏名、メールアドレス、予約 ID は含まれません。', '使用範例會議室和時間資料，將預約明細範本寄給測試收件者。範本不會包含真實姓名、電子郵件或預約編號。', '使用示例会议室和时间数据，将预订详情模板发送给测试收件人。模板不包含真实姓名、邮箱或预订编号。')}</p>
               </div>
 
               <div className="relative">
-                <label className="block text-xs font-bold text-slate-600 mb-1">Test recipient email</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">{uiText(language, 'Test recipient email', 'Test recipient email', 'テスト宛先のメールアドレス', '測試收件者電子郵件', '测试收件人邮箱')}</label>
                 <input
                   type="text"
                   inputMode="email"
@@ -3998,7 +3993,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                     className="absolute left-0 right-0 top-full z-[80] mt-2 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-2xl"
                   >
                     {isInternalTestEmailLookupLoading ? (
-                      <div className="px-3 py-3 text-xs font-semibold text-slate-500">Searching YAGEO mailboxes...</div>
+                      <div className="px-3 py-3 text-xs font-semibold text-slate-500">{uiText(language, 'Searching YAGEO mailboxes...', 'Searching YAGEO mailboxes...', 'YAGEO メールボックスを検索中…', '正在搜尋 YAGEO 信箱…', '正在搜索 YAGEO 邮箱…')}</div>
                     ) : internalTestEmailSuggestions.length > 0 ? (
                       internalTestEmailSuggestions.map(user => {
                         const mailboxEmail = getInternalTestMailboxEmail(user);
@@ -4035,11 +4030,11 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                         );
                       })
                     ) : (
-                      <div className="px-3 py-3 text-xs font-semibold text-slate-500">No matching YAGEO mailbox found.</div>
+                      <div className="px-3 py-3 text-xs font-semibold text-slate-500">{uiText(language, 'No matching YAGEO mailbox found.', 'No matching YAGEO mailbox found.', '一致する YAGEO メールボックスがありません。', '找不到符合條件的 YAGEO 信箱。', '找不到匹配的 YAGEO 邮箱。')}</div>
                     )}
                   </div>
                 )}
-                <p className="text-[11px] text-slate-400 font-medium mt-1">The address is used only as the recipient and is not inserted into the booking details.</p>
+                <p className="text-[11px] text-slate-400 font-medium mt-1">{uiText(language, 'The address is used only as the recipient and is not inserted into the booking details.', 'The address is used only as the recipient and is not inserted into the booking details.', 'このアドレスは宛先としてのみ使われ、予約の詳細には挿入されません。', '此電子郵件僅作為收件地址，不會加入預約明細。', '此邮箱仅作为收件地址，不会写入预订详情。')}</p>
               </div>
 
               <button
@@ -4052,7 +4047,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 ) : (
                   <Send className="w-4 h-4 mr-2" />
                 )}
-                Send Template Preview
+                {uiText(language, 'Send Template Preview', 'Send Template Preview', 'テンプレートの見本を送信', '寄送範本預覽', '发送模板预览')}
               </button>
             </form>
 
@@ -4060,20 +4055,20 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               <div>
                 <h3 className="text-sm font-bold text-slate-900 flex items-center">
                   <Send className="w-4 h-4 mr-2 text-brand-500" />
-                  Force Booking Mail
+                  {uiText(language, 'Force Booking Mail', 'Force Booking Mail', '予約メールを即時送信', '立即寄送預約郵件', '立即发送预订邮件')}
                 </h3>
-                <p className="text-xs text-slate-500 font-medium mt-1">Send a booking verification email immediately without waiting for the 15-minute check-in window.</p>
+                <p className="text-xs text-slate-500 font-medium mt-1">{uiText(language, 'Send a booking verification email immediately without waiting for the 15-minute check-in window.', 'Send a booking verification email immediately without waiting for the 15-minute check-in window.', '15 分間のチェックイン受付期間を待たずに予約の利用確認メールを送信します。', '不必等到 15 分鐘的報到時段，即可立即寄送預約確認郵件。', '无需等待 15 分钟的签到时段，即可立即发送预订确认邮件。')}</p>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Booking</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">{uiText(language, 'Booking', 'Booking', '予約', '預約', '预订')}</label>
                 <select
                   value={forceEmailBookingId}
                   onChange={(event) => setForceEmailBookingId(event.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 font-semibold bg-white"
                 >
                   {forceEmailBookingOptions.length === 0 ? (
-                    <option value="">No confirmed email bookings available</option>
+                    <option value="">{uiText(language, 'No confirmed email bookings available', 'No confirmed email bookings available', 'メールアドレス付きの確定済み予約がありません', '沒有已成立且填有電子郵件的預約', '没有已成立且填写了邮箱的预订')}</option>
                   ) : (
                     forceEmailBookingOptions.map((booking) => (
                       <option key={booking.id} value={booking.id}>
@@ -4094,7 +4089,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 ) : (
                   <Send className="w-4 h-4 mr-2" />
                 )}
-                Send Now
+                {uiText(language, 'Send Now', 'Send Now', '今すぐ送信', '立即寄送', '立即发送')}
               </button>
             </form>
 
@@ -4102,41 +4097,41 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               <div>
                 <h3 className="text-sm font-bold text-slate-900 flex items-center">
                   <ShieldCheck className="w-4 h-4 mr-2 text-brand-500" />
-                  Booking Verify Status
+                  {uiText(language, 'Booking Verify Status', 'Booking Verify Status', '予約の利用確認ステータス', '預約確認狀態', '预订确认状态')}
                 </h3>
-                <p className="text-xs text-slate-500 font-medium mt-1">Change the verification status for one booking or all current bookings.</p>
+                <p className="text-xs text-slate-500 font-medium mt-1">{uiText(language, 'Change the verification status for one booking or all current bookings.', 'Change the verification status for one booking or all current bookings.', '個別の予約または現在の全予約の利用確認ステータスを変更します。', '變更單筆預約或目前所有預約的確認狀態。', '更改单条预订或当前所有预订的确认状态。')}</p>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Target</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">{uiText(language, 'Target', 'Target', '対象', '目標', '目标')}</label>
                 <div className="inline-flex bg-slate-100 p-1 rounded-lg border border-slate-200">
                   <button
                     type="button"
                     onClick={() => setInternalBookingTarget('single')}
                     className={`px-3 py-1.5 text-xs font-bold rounded-md transition-all ${internalBookingTarget === 'single' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
                   >
-                    One booking
+                    {uiText(language, 'One booking', 'One booking', '個別の予約', '單筆預約', '单条预订')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setInternalBookingTarget('all')}
                     className={`px-3 py-1.5 text-xs font-bold rounded-md transition-all ${internalBookingTarget === 'all' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
                   >
-                    All bookings
+                    {uiText(language, 'All bookings', 'All bookings', 'すべての予約', '所有預約', '所有预订')}
                   </button>
                 </div>
               </div>
 
               {internalBookingTarget === 'single' && (
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Booking</label>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{uiText(language, 'Booking', 'Booking', '予約', '預約', '预订')}</label>
                   <select
                     value={internalBookingId}
                     onChange={(event) => setInternalBookingId(event.target.value)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 font-semibold bg-white"
                   >
                     {sortedInternalBookingOptions.length === 0 ? (
-                      <option value="">No bookings available</option>
+                      <option value="">{uiText(language, 'No bookings available', 'No bookings available', '対象の予約はありません', '目前沒有預約', '当前没有预订')}</option>
                     ) : (
                       sortedInternalBookingOptions.map((booking) => (
                         <option key={booking.id} value={booking.id}>
@@ -4151,20 +4146,20 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               {internalBookingTarget === 'all' && (
                 <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-xs font-semibold text-amber-800 flex items-start">
                   <AlertCircle className="w-4 h-4 mr-2 mt-0.5 flex-shrink-0" />
-                  This will update every current booking in the bookings collection. You will be asked to confirm before it runs.
+                  {uiText(language, 'This will update every current booking in the bookings collection. You will be asked to confirm before it runs.', 'This will update every current booking in the bookings collection. You will be asked to confirm before it runs.', '予約コレクション内にある現在の予約をすべて更新します。実行前に確認画面が表示されます。', '此操作會更新 bookings 集合中的所有現有預約，並在執行前要求確認。', '此操作会更新 bookings 集合中的所有现有预订，并在运行前要求确认。')}
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">New verify status</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">{uiText(language, 'New verify status', 'New verify status', '新しい利用確認ステータス', '新的確認狀態', '新的确认状态')}</label>
                 <select
                   value={internalBookingStatus}
                   onChange={(event) => setInternalBookingStatus(event.target.value as InternalBookingStatus)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 font-semibold bg-white"
                 >
-                  <option value={BookingStatus.CONFIRMED}>Confirmed / wait for verify</option>
-                  <option value={BookingStatus.VERIFIED}>Verified</option>
-                  <option value={BookingStatus.NO_SHOW}>No show</option>
+                  <option value={BookingStatus.CONFIRMED}>{uiText(language, 'Confirmed / wait for verify', 'Confirmed / wait for verify', '確定済み・利用確認待ち', '預約已成立／等待確認', '预订已成立／等待确认')}</option>
+                  <option value={BookingStatus.VERIFIED}>{uiText(language, 'Verified', 'Verified', '確認済み', '已確認', '已确认')}</option>
+                  <option value={BookingStatus.NO_SHOW}>{uiText(language, 'No show', 'No show', '未チェックイン', '未報到', '未签到')}</option>
                 </select>
               </div>
 
@@ -4178,7 +4173,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 ) : (
                   <ShieldCheck className="w-4 h-4 mr-2" />
                 )}
-                Apply Status
+                {uiText(language, 'Apply Status', 'Apply Status', 'ステータスを適用', '套用狀態', '应用状态')}
               </button>
             </form>
 
@@ -4186,9 +4181,9 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               <div>
                 <h3 className="text-sm font-bold text-slate-900 flex items-center">
                   <FileText className="w-4 h-4 mr-2 text-brand-500" />
-                  Booking Data Repair
+                  {uiText(language, 'Booking Data Repair', 'Booking Data Repair', '予約データ修復', '修復預約資料', '修复预订数据')}
                 </h3>
-                <p className="text-xs text-slate-500 font-medium mt-1">Find missing email, invalid status, missing room, and expired verification-window issues.</p>
+                <p className="text-xs text-slate-500 font-medium mt-1">{uiText(language, 'Find missing email, invalid status, missing room, and expired verification-window issues.', 'Find missing email, invalid status, missing room, and expired verification-window issues.', 'メールアドレス未登録、不正なステータス、会議室未登録、確認期限切れの問題を検出します。', '找出缺少電子郵件、狀態無效、缺少會議室及確認逾期等問題。', '查找缺少邮箱、状态无效、缺少会议室和确认超期等问题。')}</p>
               </div>
 
               <div className="flex flex-wrap gap-2">
@@ -4203,7 +4198,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                   ) : (
                     <Search className="w-4 h-4 mr-2" />
                   )}
-                  Scan
+                  {uiText(language, 'Scan', 'Scan', 'スキャン', '掃描', '扫描')}
                 </button>
                 <button
                   type="button"
@@ -4216,7 +4211,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                   ) : (
                     <Check className="w-4 h-4 mr-2" />
                   )}
-                  Repair Safe
+                  {uiText(language, 'Repair Safe', 'Repair Safe', '安全に修復', '執行安全修復', '执行安全修复')}
                 </button>
               </div>
 
@@ -4224,32 +4219,32 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="rounded-lg bg-slate-50 border border-slate-200 p-2">
-                      <div className="font-bold text-slate-500">Checked</div>
+                      <div className="font-bold text-slate-500">{uiText(language, 'Checked', 'Checked', '確認済み', '已檢查', '已检查')}</div>
                       <div className="text-lg font-black text-slate-900">{bookingRepairResult.checkedCount || 0}</div>
                     </div>
                     <div className="rounded-lg bg-emerald-50 border border-emerald-100 p-2">
-                      <div className="font-bold text-emerald-700">Safe repair</div>
+                      <div className="font-bold text-emerald-700">{uiText(language, 'Safe repair', 'Safe repair', '安全に修復可能', '可安全修復', '可安全修复')}</div>
                       <div className="text-lg font-black text-emerald-800">{bookingRepairResult.repairableCount || 0}</div>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 text-[11px] font-bold text-slate-600">
-                    <div className="rounded-md bg-slate-50 px-2 py-1">Missing email: {bookingRepairResult.summary?.missingEmail || 0}</div>
-                    <div className="rounded-md bg-slate-50 px-2 py-1">Invalid status: {bookingRepairResult.summary?.invalidStatus || 0}</div>
-                    <div className="rounded-md bg-slate-50 px-2 py-1">Missing room: {bookingRepairResult.summary?.missingRoom || 0}</div>
-                    <div className="rounded-md bg-slate-50 px-2 py-1">Expired window: {bookingRepairResult.summary?.expiredVerificationWindow || 0}</div>
+                    <div className="rounded-md bg-slate-50 px-2 py-1">{uiText(language, 'Missing email:', 'Missing email:', 'メールアドレス未登録：', '缺少電子郵件：', '缺少邮箱：')} {bookingRepairResult.summary?.missingEmail || 0}</div>
+                    <div className="rounded-md bg-slate-50 px-2 py-1">{uiText(language, 'Invalid status:', 'Invalid status:', '不正なステータス：', '狀態無效：', '状态无效：')} {bookingRepairResult.summary?.invalidStatus || 0}</div>
+                    <div className="rounded-md bg-slate-50 px-2 py-1">{uiText(language, 'Missing room:', 'Missing room:', '会議室未登録：', '缺少會議室：', '缺少会议室：')} {bookingRepairResult.summary?.missingRoom || 0}</div>
+                    <div className="rounded-md bg-slate-50 px-2 py-1">{uiText(language, 'Expired window:', 'Expired window:', '確認期限切れ：', '已逾確認期限：', '确认已超期：')} {bookingRepairResult.summary?.expiredVerificationWindow || 0}</div>
                   </div>
 
                   <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
                     {(bookingRepairResult.issues || []).length === 0 ? (
-                      <div className="px-3 py-4 text-xs font-semibold text-slate-500 text-center">No booking data issues found.</div>
+                      <div className="px-3 py-4 text-xs font-semibold text-slate-500 text-center">{uiText(language, 'No booking data issues found.', 'No booking data issues found.', '予約データに問題は見つかりませんでした。', '未發現預約資料問題。', '未发现预订数据问题。')}</div>
                     ) : (
                       (bookingRepairResult.issues || []).slice(0, 20).map((issue) => (
                         <div key={`${issue.bookingId}-${issue.issueType}`} className="p-3 text-xs">
                           <div className="flex items-start justify-between gap-2">
                             <div className="font-bold text-slate-900 truncate">{issue.title || issue.bookingId}</div>
                             <span className={`flex-shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${issue.safeRepair ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
-                              {issue.safeRepair ? 'safe' : 'review'}
+                              {issue.safeRepair ? uiText(language, 'safe', 'safe', '安全に修復可能', '可安全修復', '可安全修复') : uiText(language, 'review', 'review', '要確認', '需要檢查', '需要检查')}
                             </span>
                           </div>
                           <div className="mt-1 font-semibold text-slate-500">{issue.bookingId} | {issue.status || '-'}</div>
@@ -4259,12 +4254,12 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                     )}
                   </div>
                   {(bookingRepairResult.issues || []).length > 20 && (
-                    <p className="text-[11px] font-semibold text-slate-500">Showing first 20 issues.</p>
+                    <p className="text-[11px] font-semibold text-slate-500">{uiText(language, 'Showing first 20 issues.', 'Showing first 20 issues.', '最初の 20 件の問題を表示しています。', '顯示前 20 個問題。', '显示前 20 个问题。')}</p>
                   )}
                 </div>
               ) : (
                 <div className="rounded-lg border border-dashed border-slate-200 px-3 py-6 text-center text-xs font-semibold text-slate-500">
-                  Run a scan to review booking data issues.
+                  {uiText(language, 'Run a scan to review booking data issues.', 'Run a scan to review booking data issues.', 'スキャンを実行して予約データの問題を確認してください。', '請執行掃描以檢查預約資料問題。', '请运行扫描以检查预订数据问题。')}
                 </div>
               )}
             </div>
@@ -4594,7 +4589,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                           <option value="">{t.closureReasonSelectPlaceholder}</option>
                           {CLOSURE_REASONS.map(r => (
                             <option key={r.key} value={r.key}>
-                              {language === 'th' ? r.labelTh : r.labelEn}
+                              {language === 'th' ? r.labelTh : language === 'en' ? r.labelEn : r.key === 'Other' ? uiText(language, "Other (Custom)", "Other (Custom)", "その他（自由入力）", "其他（自訂）", "其他（自定义）") : translateText(r.key, language)}
                             </option>
                           ))}
                         </select>
@@ -4618,7 +4613,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                         <label className="block text-xs font-bold text-slate-600 mb-1">{t.closureSelectedDateLabel}</label>
                         <input
                           type="date"
-                          lang="en-US"
+                          lang={isLegacyLocale ? 'en-US' : localeOf(language)}
                           value={roomForm.closureStartDate || ''}
                           onChange={(e) => setRoomForm({
                             ...roomForm,
@@ -4901,19 +4896,19 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                     <span className={`mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full ${meta.iconClass}`}>
                       <Icon className="h-3.5 w-3.5" />
                     </span>
-                    {meta.label}
+                    {formatOption(meta.label, meta.localized)}
                   </div>
                 );
               })()}
-              <h3 className="text-2xl font-black text-slate-900 break-words">{announcementPreview.title || 'Announcement title'}</h3>
-              <p className="mt-3 whitespace-pre-line text-sm font-semibold leading-6 text-slate-600 break-words">{announcementPreview.message || 'Message preview appears here.'}</p>
+              <h3 className="text-2xl font-black text-slate-900 break-words">{announcementPreview.title || uiText(language, 'Announcement title', 'Announcement title', 'お知らせのタイトル', '公告標題', '公告标题')}</h3>
+              <p className="mt-3 whitespace-pre-line text-sm font-semibold leading-6 text-slate-600 break-words">{announcementPreview.message || uiText(language, 'Message preview appears here.', 'Message preview appears here.', 'ここに本文のプレビューが表示されます。', '訊息預覽會顯示在此處。', '消息预览会显示在此处。')}</p>
               <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
                 <button
                   type="button"
                   onClick={() => setAnnouncementPreview(null)}
                   className="inline-flex items-center justify-center rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
                 >
-                  Close
+                  {uiText(language, 'Close', 'Close', '閉じる', '關閉', '关闭')}
                 </button>
                 {announcementPreview.buttonText && (
                   <a

@@ -3,7 +3,7 @@ import { Trophy, X, Medal, Sparkles, Building2, Users, Calendar, ArrowRight, Tre
 import { Booking, Room } from '../types';
 import { PortableLeaderboard } from '../utils/portableMailApi';
 import { calculateLeaderboardStats, formatDurationHours, LeaderboardPeriod, UserLeaderboardItem, getLeaderboardHonorInfo } from '../utils/leaderboardStats';
-import { formatDepartment } from '../translations';
+import { formatDepartment, type Language, uiText } from '../translations';
 import { getBookingDepartmentBadgeClass } from '../bookingVisualStyles';
 import { MascotAssignments, MascotId, getMascotOption, normalizeMascotEmail } from '../utils/mascots';
 import MascotIcon from './MascotIcon';
@@ -11,7 +11,7 @@ import MascotIcon from './MascotIcon';
 interface LeaderboardPanelProps {
   leaderboard: PortableLeaderboard | null;
   isLoading: boolean;
-  language: 'th' | 'en';
+  language: Language;
   bookings?: Booking[];
   rooms?: Room[];
   mascotAssignments?: MascotAssignments;
@@ -63,23 +63,23 @@ const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
   }, [bookings, rooms, period, leaderboard]);
 
   const t = {
-    title: language === 'th' ? 'ทำเนียบการใช้ห้องประชุม' : 'Room Usage Leaderboard',
-    subtitle: language === 'th' ? 'จัดอันดับผู้ใช้และห้องที่มีการใช้งานสูงสุด' : 'Top room users & occupancy analytics',
-    thisMonth: language === 'th' ? 'เดือนนี้' : 'This Month',
-    lastMonth: language === 'th' ? 'เดือนก่อน' : 'Last Month',
-    allTime: language === 'th' ? 'สะสมทั้งหมด' : 'All Time',
-    topUsersTab: language === 'th' ? 'Top 20 ผู้ใช้งานสูงสุด' : 'Top 20 Organizers',
-    topRoomsTab: language === 'th' ? 'Top 20 ห้องยอดนิยม' : 'Top 20 Popular Rooms',
-    departmentsTab: language === 'th' ? 'Top 20 ตามแผนก' : 'Top 20 Departments',
-    viewFullLeaderboard: language === 'th' ? 'ดูหน้ารายละเอียดแบบเต็ม' : 'Open Full Leaderboard Page',
-    viewTopRankings: language === 'th' ? 'ดูอันดับ Leaderboard' : 'View Leaderboard',
-    noData: language === 'th' ? 'ยังไม่มีข้อมูลการใช้ห้องในช่วงเวลานี้' : 'No room bookings found in this period',
-    searchPlaceholder: language === 'th' ? 'ค้นหาชื่อผู้ใช้ หรือ แผนก...' : 'Search user or department...',
-    hoursLabel: language === 'th' ? 'ชั่วโมง' : 'Hours',
-    bookingsLabel: language === 'th' ? 'ครั้ง' : 'Bookings',
-    complianceLabel: language === 'th' ? 'เช็คอินสำเร็จ' : 'Verified',
-    utilizationLabel: language === 'th' ? 'อัตราการใช้' : 'Occupancy',
-    loading: language === 'th' ? 'กำลังคำนวณข้อมูล...' : 'Calculating statistics...',
+    title: uiText(language, 'Room Usage Leaderboard', 'ทำเนียบการใช้ห้องประชุม', '会議室利用ランキング', '會議室使用排行榜', '会议室使用排行榜'),
+    subtitle: uiText(language, 'Top room users & occupancy analytics', 'จัดอันดับผู้ใช้และห้องที่มีการใช้งานสูงสุด', '利用者ランキングと会議室の利用率', '使用者排名與會議室使用率分析', '用户排名与会议室使用率分析'),
+    thisMonth: uiText(language, 'This Month', 'เดือนนี้', '今月', '本月', '本月'),
+    lastMonth: uiText(language, 'Last Month', 'เดือนก่อน', '先月', '上個月', '上个月'),
+    allTime: uiText(language, 'All Time', 'สะสมทั้งหมด', '全期間', '全部期間', '全部时段'),
+    topUsersTab: uiText(language, 'Top 20 Organizers', 'Top 20 ผู้ใช้งานสูงสุด', '予約者 上位20名', '前 20 名預約人', '前 20 名预订人'),
+    topRoomsTab: uiText(language, 'Top 20 Popular Rooms', 'Top 20 ห้องยอดนิยม', '会議室 上位20室', '前 20 間熱門會議室', '前 20 间热门会议室'),
+    departmentsTab: uiText(language, 'Top 20 Departments', 'Top 20 ตามแผนก', '部署 上位20件', '前 20 個部門', '前 20 个部门'),
+    viewFullLeaderboard: uiText(language, 'Open Full Leaderboard Page', 'ดูหน้ารายละเอียดแบบเต็ม', 'ランキングの詳細を表示', '開啟完整排行榜', '打开完整排行榜'),
+    viewTopRankings: uiText(language, 'View Leaderboard', 'ดูอันดับ Leaderboard', 'ランキングを見る', '查看排行榜', '查看排行榜'),
+    noData: uiText(language, 'No room bookings found in this period', 'ยังไม่มีข้อมูลการใช้ห้องในช่วงเวลานี้', 'この期間の会議室予約はありません', '此期間沒有會議室預約', '此期间没有会议室预订'),
+    searchPlaceholder: uiText(language, 'Search user or department...', 'ค้นหาชื่อผู้ใช้ หรือ แผนก...', '利用者または部署で検索…', '搜尋使用者或部門…', '搜索用户或部门…'),
+    hoursLabel: uiText(language, 'Hours', 'ชั่วโมง', '時間', '小時', '小时'),
+    bookingsLabel: uiText(language, 'Bookings', 'ครั้ง', '予約件数', '預約次數', '预订次数'),
+    complianceLabel: uiText(language, 'Verified', 'เช็คอินสำเร็จ', '確認済み', '已驗證', '已验证'),
+    utilizationLabel: uiText(language, 'Occupancy', 'อัตราการใช้', '利用率', '使用率', '使用率'),
+    loading: uiText(language, 'Calculating statistics...', 'กำลังคำนวณข้อมูล...', '統計を計算中…', '正在計算統計資料…', '正在计算统计数据…'),
   };
 
   useEffect(() => {
@@ -164,7 +164,7 @@ const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                     <>
                       <span className="hidden md:inline text-slate-300">•</span>
                       <span className="hidden md:inline text-slate-500 truncate">
-                        🏢 {stats.topRoom.roomName} ({stats.topRoom.totalHours}h)
+                        🏢 {stats.topRoom.roomName} ({uiText(language, `${stats.topRoom.totalHours}h`, `${stats.topRoom.totalHours}h`, `${stats.topRoom.totalHours}時間`, `${stats.topRoom.totalHours} 小時`, `${stats.topRoom.totalHours} 小时`)})
                       </span>
                     </>
                   )}
@@ -181,7 +181,7 @@ const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                 {topThreeUsers.map((user) => (
                   <div
                     key={user.rank}
-                    title={`#${user.rank} ${user.name} (${user.totalHours}h)`}
+                    title={`#${user.rank} ${user.name} (${uiText(language, `${user.totalHours}h`, `${user.totalHours}h`, `${user.totalHours}時間`, `${user.totalHours} 小時`, `${user.totalHours} 小时`)})`}
                     className={`relative flex h-8 w-8 items-center justify-center rounded-full border-2 border-white text-xs font-black shadow-sm ring-1 ring-black/5 ${podiumStyle(user.rank)}`}
                   >
                     {getInitials(user.name)}
@@ -243,7 +243,7 @@ const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                   type="button"
                   onClick={() => setIsOpen(false)}
                   className="rounded-full p-2 text-white/80 hover:bg-white/20 hover:text-white transition-colors cursor-pointer"
-                  aria-label={language === 'th' ? 'ปิด' : 'Close'}
+                  aria-label={uiText(language, 'Close', 'ปิด', '閉じる', '關閉', '关闭')}
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -360,27 +360,25 @@ const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                   <div className="space-y-1.5 min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="text-[11px] font-black text-amber-950 uppercase tracking-wider">
-                        {language === 'th' ? 'เกร็ดความรู้รางวัลประจำเดือน' : 'Monthly Rewards & Honor Tips'}
+                        {uiText(language, 'Monthly Rewards & Honor Tips', 'เกร็ดความรู้รางวัลประจำเดือน', '月間表彰と特典', '每月獎勵與榮譽', '每月奖励与荣誉')}
                       </span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <div className="flex items-start gap-2 bg-white/90 border border-amber-100/90 rounded-xl p-2 shadow-2xs">
                         <span className="text-base shrink-0 select-none">👑</span>
                         <p className="text-[10.5px] font-semibold text-slate-700 leading-snug">
-                          {language === 'th' ? (
-                            <>ใครที่ใช้ห้องสูงสุดในเดือนนั้น จะได้รับ<strong className="text-amber-800 font-extrabold">เหรียญเกียรติยศ</strong> (King, Master, Champion) ประดับบนการ์ดจอง</>
-                          ) : (
-                            <>Top room users each month receive exclusive <strong className="text-amber-800 font-extrabold">Honor Medals</strong> (King, Master, Champion) on their bookings.</>
-                          )}
+                          {uiText(language, 'Top room users each month receive exclusive ', 'ใครที่ใช้ห้องสูงสุดในเดือนนั้น จะได้รับ', '月間の会議室利用上位者の予約には、', '每月會議室使用率最高的使用者，其預約將顯示', '每月会议室使用率最高的用户，其预订将显示')}<strong className="text-amber-800 font-extrabold">{uiText(language, 'Honor Medals', 'เหรียญเกียรติยศ', '特別なメダル', '專屬榮譽獎章', '专属荣誉奖章')}</strong>{uiText(language, ' (King, Master, Champion) on their bookings.', ' (King, Master, Champion) ประดับบนการ์ดจอง', '（King、Master、Champion）が表示されます。', '（King、Master、Champion）。', '（King、Master、Champion）。')}
                         </p>
                       </div>
                       <div className="flex items-start gap-2 bg-white/90 border border-amber-100/90 rounded-xl p-2 shadow-2xs">
                         <span className="text-base shrink-0 select-none">🎯</span>
                         <p className="text-[10.5px] font-semibold text-slate-700 leading-snug">
-                          {language === 'th' ? (
-                            <>ผู้ใช้ที่มีการจองและยืนยันแล้วสูงสุด 5 อันดับประจำเดือน จะได้รับมาสคอตอัตโนมัติตามอันดับ: King Cat, Bunny, Pig, Penguin และ Panda ผู้ดูแลระบบสามารถกำหนดมาสคอตอื่นแทนได้</>
-                          ) : (
-                            <>The monthly top five verified bookers automatically receive King Cat, Bunny, Pig, Penguin, then Panda. An administrator can assign a different mascot at any time.</>
+                          {uiText(language,
+                            'The monthly top five verified bookers automatically receive King Cat, Bunny, Pig, Penguin, then Panda. An administrator can assign a different mascot at any time.',
+                            'ผู้ใช้ที่มีการจองและยืนยันแล้วสูงสุด 5 อันดับประจำเดือน จะได้รับมาสคอตอัตโนมัติตามอันดับ: King Cat, Bunny, Pig, Penguin และ Panda ผู้ดูแลระบบสามารถกำหนดมาสคอตอื่นแทนได้',
+                            '毎月、確認済みの予約が上位5位に入った予約者には、順位に応じて King Cat、Bunny、Pig、Penguin、Panda のマスコットが自動で割り当てられます。管理者は別のマスコットに変更できます。',
+                            '每月已驗證預約排名前五名的預約人，依序自動獲得 King Cat、Bunny、Pig、Penguin 與 Panda 吉祥物。管理員可另行指派其他吉祥物。',
+                            '每月已验证预订排名前五的预订人，依次自动获得 King Cat、Bunny、Pig、Penguin 和 Panda 吉祥物。管理员可以另行分配其他吉祥物。',
                           )}
                         </p>
                       </div>
@@ -435,7 +433,7 @@ const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                                   </span>
                                 )}
                                 {mascot && (
-                                  <span title={`Mascot: ${mascot.label}`} className="inline-flex items-center rounded-full border border-violet-200 bg-violet-50 px-1.5 py-0.5">
+                                  <span title={uiText(language, `Mascot: ${mascot.label}`, `Mascot: ${mascot.label}`, `マスコット：${mascot.label}`, `吉祥物：${mascot.label}`, `吉祥物：${mascot.label}`)} className="inline-flex items-center rounded-full border border-violet-200 bg-violet-50 px-1.5 py-0.5">
                                     <MascotIcon mascotId={mascot.id} size={16} />
                                   </span>
                                 )}
@@ -528,7 +526,7 @@ const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <span className={`inline-block text-xs font-black px-2.5 py-0.5 rounded-lg border ${getBookingDepartmentBadgeClass(dept.department)}`}>
-                                {formatDepartment(dept.department, language)}
+                                {formatDepartment(dept.department)}
                               </span>
                               {dept.rank <= 3 && (
                                 <span className="text-xs">
@@ -537,7 +535,7 @@ const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                               )}
                             </div>
                             <div className="text-[10px] text-slate-500 mt-0.5">
-                              {dept.totalBookings} {t.bookingsLabel} • {dept.percentageShare}% {language === 'th' ? 'ของการจองทั้งหมด' : 'of all bookings'}
+                              {dept.totalBookings} {t.bookingsLabel} • {dept.percentageShare}% {uiText(language, 'of all bookings', 'ของการจองทั้งหมด', '（全予約に占める割合）', '（占所有預約）', '（占所有预订）')}
                             </div>
                           </div>
                         </div>
@@ -557,7 +555,7 @@ const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
             {onViewFullLeaderboard && (
               <div className="border-t border-slate-200 bg-slate-50 px-6 py-3 flex items-center justify-between gap-3">
                 <span className="text-[11px] text-slate-500 font-medium">
-                  {language === 'th' ? 'ดูข้อมูลการใช้งานห้องแบบละเอียด' : 'Detailed meeting room occupancy analytics'}
+                  {uiText(language, 'Detailed meeting room occupancy analytics', 'ดูข้อมูลการใช้งานห้องแบบละเอียด', '会議室の利用率を詳しく見る', '會議室使用率詳細分析', '会议室使用率详细分析')}
                 </span>
                 <button
                   type="button"
@@ -740,14 +738,15 @@ export const LeaderboardFireworksCanvas: React.FC<{ active: boolean }> = ({ acti
   );
 };
 
-export const InteractiveDancingCat: React.FC<{
+export const InteractiveDancingCat = ({ rank, isUsed = false, className = '', colSpan = 1, maxRunDistance, departmentKey = '', language = 'th' }: {
   rank: number;
   isUsed?: boolean;
   className?: string;
   colSpan?: number;
   maxRunDistance?: number;
   departmentKey?: string;
-}> = ({ rank, isUsed = false, className = '', colSpan = 1, maxRunDistance, departmentKey = '' }) => {
+  language?: Language;
+}) => {
   if (!rank || rank > 3) return null;
 
   // Cat starts sleeping by default!
@@ -917,7 +916,7 @@ export const InteractiveDancingCat: React.FC<{
   const theme = {
     1: {
       species: 'cat' as const,
-      name: 'น้องแมวส้มมงกุฎทอง 🐱👑 (แชมป์แผนกอันดับ 1 ประจำเดือน)',
+      name: uiText(language, 'Crowned ginger cat 🐱👑 (monthly department rank 1)', 'น้องแมวส้มมงกุฎทอง 🐱👑 (แชมป์แผนกอันดับ 1 ประจำเดือน)', '金の冠をかぶった茶トラ猫 🐱👑（月間部署ランキング1位）', '戴金冠的橘貓 🐱👑（本月部門第 1 名）', '戴金冠的橘猫 🐱👑（本月部门第 1 名）'),
       danceClass: 'chibi-cat-3d-orange',
       hasCrown: true,
       id: 'orange3d',
@@ -936,7 +935,7 @@ export const InteractiveDancingCat: React.FC<{
     },
     2: {
       species: 'penguin' as const,
-      name: 'น้องเพนกวินเตาะแตะ 🐧🥈 (แผนกอันดับ 2 ประจำเดือน)',
+      name: uiText(language, 'Waddling penguin 🐧🥈 (monthly department rank 2)', 'น้องเพนกวินเตาะแตะ 🐧🥈 (แผนกอันดับ 2 ประจำเดือน)', 'よちよち歩くペンギン 🐧🥈（月間部署ランキング2位）', '搖搖擺擺的企鵝 🐧🥈（本月部門第 2 名）', '摇摇摆摆的企鹅 🐧🥈（本月部门第 2 名）'),
       danceClass: 'chibi-penguin-3d',
       hasCrown: false,
       id: 'penguin3d',
@@ -955,7 +954,7 @@ export const InteractiveDancingCat: React.FC<{
     },
     3: {
       species: 'bunny' as const,
-      name: 'น้องกระต่ายหูยาว 🐰🥉 (แผนกอันดับ 3 ประจำเดือน)',
+      name: uiText(language, 'Long-eared bunny 🐰🥉 (monthly department rank 3)', 'น้องกระต่ายหูยาว 🐰🥉 (แผนกอันดับ 3 ประจำเดือน)', '長い耳のウサギ 🐰🥉（月間部署ランキング3位）', '長耳兔 🐰🥉（本月部門第 3 名）', '长耳兔 🐰🥉（本月部门第 3 名）'),
       danceClass: 'chibi-bunny-3d',
       hasCrown: false,
       id: 'bunny3d',
@@ -974,7 +973,7 @@ export const InteractiveDancingCat: React.FC<{
     },
   }[rank as 1 | 2 | 3] || {
     species: 'cat' as const,
-    name: 'น้องแมว 3D ประจำแผนก',
+    name: uiText(language, 'Department’s 3D cat', 'น้องแมว 3D ประจำแผนก', '部署の3D猫', '部門的 3D 貓咪', '部门的 3D 猫咪'),
     danceClass: 'chibi-cat-3d-orange',
     hasCrown: false,
     id: 'orange3d',
@@ -998,10 +997,10 @@ export const InteractiveDancingCat: React.FC<{
       onClick={handlePointerEnter}
       title={
         isUsed
-          ? `${theme.name} - ประชุมเสร็จแล้ว กำลังนอนหลับปุ๋ย 💤`
+          ? `${theme.name} · ${uiText(language, 'Meeting finished. Sleeping 💤', 'ประชุมเสร็จแล้ว กำลังนอนหลับปุ๋ย 💤', '会議が終わり、眠っています 💤', '會議已結束，正在睡覺 💤', '会议已结束，正在睡觉 💤')}`
           : isAsleep
-            ? `${theme.name} - กำลังนอนหลับอยู่ 💤 เอาเมาส์มาจี้เพื่อปลุกให้น้องตื่นมาเต้น!`
-            : `${theme.name} - กำลังตื่นเต้นวิ่งเล่น! จิ้มเพื่อแกล้งให้น้องวิ่งหนี`
+            ? `${theme.name} · ${uiText(language, 'Sleeping 💤 Hover to wake the mascot and make it dance!', 'กำลังนอนหลับอยู่ 💤 เอาเมาส์มาจี้เพื่อปลุกให้น้องตื่นมาเต้น!', '眠っています 💤 マウスを合わせると起きて踊ります！', '正在睡覺 💤 將滑鼠移上去，喚醒吉祥物跳舞！', '正在睡觉 💤 将鼠标移上去，唤醒吉祥物跳舞！')}`
+            : `${theme.name} · ${uiText(language, 'Running around! Click to make the mascot run away.', 'กำลังตื่นเต้นวิ่งเล่น! จิ้มเพื่อแกล้งให้น้องวิ่งหนี', '元気に走り回っています！クリックすると逃げ出します。', '正在開心地跑跳！點一下讓吉祥物跑開。', '正在开心地跑跳！点击让吉祥物跑开。')}`
       }
       className={`relative inline-flex items-center justify-center shrink-0 cursor-pointer select-none transition-transform duration-600 ease-out z-20 mr-1.5 ${className}`}
       style={{
@@ -1369,17 +1368,18 @@ export const InteractiveDancingCat: React.FC<{
   );
 };
 
-export const AssignedMascot: React.FC<{
+export const AssignedMascot = ({ mascotId, isUsed = false, className = '', language = 'en' }: {
   mascotId: MascotId;
   isUsed?: boolean;
   className?: string;
-}> = ({ mascotId, isUsed = false, className = '' }) => {
+  language?: Language;
+}) => {
   const mascot = getMascotOption(mascotId);
   if (!mascot) return null;
 
   return (
     <span
-      title={`${mascot.label}${isUsed ? ' · resting' : ''}`}
+      title={`${mascot.label}${isUsed ? uiText(language, ' · resting', ' · resting', '・休憩中', ' · 休息中', ' · 休息中') : ''}`}
       className={`relative inline-flex h-8 w-10 shrink-0 cursor-default items-center justify-center bg-transparent text-base transition-transform ${isUsed ? 'mascot-resting' : 'mascot-playful mascot-hover-run'} ${className}`}
       aria-label={mascot.label}
     >
@@ -1397,7 +1397,7 @@ export const AssignedMascot: React.FC<{
 
 export const LeaderboardBookingBadge: React.FC<{
   rank: number;
-  language: 'th' | 'en';
+  language: Language;
   compact?: boolean;
 }> = () => {
   return null;
