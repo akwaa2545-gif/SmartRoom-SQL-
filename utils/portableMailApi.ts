@@ -1,9 +1,14 @@
-import { signInAnonymously } from 'firebase/auth';
-import { auth } from '../firebase';
+import { ensureFirebaseUser, isPortableLocalDevelopment } from '../firebase';
 import { MascotAssignments, isMascotId, normalizeMascotEmail } from './mascots';
 
 const viteEnvironment = (import.meta as unknown as { env?: { VITE_SMARTROOM_API_URL?: string } }).env;
 const apiBaseUrl = (viteEnvironment?.VITE_SMARTROOM_API_URL || '').trim().replace(/\/+$/, '');
+if (isPortableLocalDevelopment && apiBaseUrl !== 'http://127.0.0.1:8787') {
+  throw new Error('Portable local mode requires VITE_SMARTROOM_API_URL=http://127.0.0.1:8787.');
+}
+
+const fetchFromApi = (path: string, init: RequestInit) =>
+  fetch(`${apiBaseUrl}${path}`, isPortableLocalDevelopment ? { ...init, redirect: 'error' } : init);
 const ADMIN_SESSION_STORAGE_KEY = 'smartroom_portable_admin_session';
 const ADMIN_PASSWORD_STORAGE_KEY = 'smartroom_portable_admin_password';
 
@@ -211,9 +216,9 @@ export interface PortableAdminMascotAssignment {
 }
 
 const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
-  const user = auth.currentUser || (await signInAnonymously(auth)).user;
+  const user = await ensureFirebaseUser();
   const token = await user.getIdToken();
-  const response = await fetch(`${apiBaseUrl}${path}`, {
+  const response = await fetchFromApi(path, {
     ...init,
     headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...(init?.headers || {}) },
   });
@@ -227,7 +232,7 @@ export const isPortableMailApiEnabled = () => Boolean(apiBaseUrl);
 export const getPortableRooms = () => request<{ rooms: PortableRoom[] }>('/api/rooms');
 export const getPortableBookings = () => request<{ bookings: PortableBooking[] }>('/api/bookings');
 export const getPortableActiveAnnouncement = async (page: string, audience: 'guests' | 'logged_in') => {
-  const response = await fetch(`${apiBaseUrl}/api/announcements/active?page=${encodeURIComponent(page)}&audience=${encodeURIComponent(audience)}`, {
+  const response = await fetchFromApi(`/api/announcements/active?page=${encodeURIComponent(page)}&audience=${encodeURIComponent(audience)}`, {
     headers: { accept: 'application/json' },
   });
   const result = await response.json().catch(() => ({})) as {
@@ -266,10 +271,10 @@ export const requestPortableLocalNetworkAccess = async () => {
     // Explicitly mark this as a local-network request. Supporting Chrome/Edge
     // versions use this to show their native Local network permission prompt.
     // Older browsers ignore the extra fetch option and continue with CORS.
-    const response = await fetch(`${apiBaseUrl}/health`, {
+    const response = await fetchFromApi('/health', {
       mode: 'cors',
       cache: 'no-store',
-      targetAddressSpace: 'local',
+      ...(!isPortableLocalDevelopment && { targetAddressSpace: 'local' }),
     } as RequestInit & { targetAddressSpace: 'local' });
     if (!response.ok) return 'failed' as const;
     // A successful cross-origin health request proves that this browser was allowed
@@ -282,7 +287,7 @@ export const requestPortableLocalNetworkAccess = async () => {
   }
 };
 export const loginPortableAdmin = async (username: string, password: string) => {
-  const response = await fetch(`${apiBaseUrl}/api/admin/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password }) });
+  const response = await fetchFromApi('/api/admin/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password }) });
   const payload = await response.json().catch(() => ({})) as { success?: boolean; data?: { token?: string; user?: { id: string; username: string; role: 'SUPER_ADMIN' | 'APPROVER'; name?: string } }; error?: { message?: string } };
   if (!response.ok || !payload.success || !payload.data?.token || !payload.data.user) throw new Error(payload.error?.message || 'Admin login failed.');
   adminSessionToken = payload.data.token;
@@ -296,7 +301,7 @@ export const logoutPortableAdmin = () => {
   saveAdminSessionToken('');
   savePortableAdminPassword('');
   if (token && apiBaseUrl) {
-    void fetch(`${apiBaseUrl}/api/admin/session/logout`, {
+    void fetchFromApi('/api/admin/session/logout', {
       method: 'POST',
       headers: { authorization: `Bearer ${token}` },
       keepalive: true,
@@ -313,7 +318,7 @@ export const getPortableAdminPassword = () => {
 
 const requestPortableAdmin = async <T>(path: string, init?: RequestInit): Promise<T> => {
   if (!adminSessionToken) throw new Error('Please sign in to Admin again.');
-  const response = await fetch(`${apiBaseUrl}${path}`, {
+  const response = await fetchFromApi(path, {
     ...init,
     headers: { authorization: `Bearer ${adminSessionToken}`, ...(init?.headers || {}) },
   });
@@ -329,7 +334,7 @@ export const getPortableAdminMascotAssignments = () => requestPortableAdmin<{ as
 
 export const runPortableAdminTool = async <T>(tool: string, payload: Record<string, unknown>) => {
   if (!adminSessionToken) throw new Error('Please sign in to Admin again.');
-  const response = await fetch(`${apiBaseUrl}/api/admin/tools`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${adminSessionToken}` }, body: JSON.stringify({ tool, payload }) });
+  const response = await fetchFromApi('/api/admin/tools', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${adminSessionToken}` }, body: JSON.stringify({ tool, payload }) });
   const result = await response.json().catch(() => ({})) as { success?: boolean; data?: T; error?: { message?: string } };
   if (response.status === 401) logoutPortableAdmin();
   if (!response.ok || !result.success) throw new Error(result.error?.message || 'Admin tool request failed.');
@@ -337,7 +342,7 @@ export const runPortableAdminTool = async <T>(tool: string, payload: Record<stri
 };
 export const getPortableAdminEmailHistory = async () => {
   if (!adminSessionToken) throw new Error('Please sign in to Admin again.');
-  const response = await fetch(`${apiBaseUrl}/api/admin/email-history?limit=200`, { headers: { authorization: `Bearer ${adminSessionToken}` } });
+  const response = await fetchFromApi('/api/admin/email-history?limit=200', { headers: { authorization: `Bearer ${adminSessionToken}` } });
   const result = await response.json().catch(() => ({})) as { success?: boolean; data?: { history?: unknown[] }; error?: { message?: string } };
   if (response.status === 401) logoutPortableAdmin();
   if (!response.ok || !result.success) throw new Error(result.error?.message || 'Email history request failed.');

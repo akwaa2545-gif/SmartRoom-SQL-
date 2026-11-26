@@ -3985,7 +3985,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                   }}
                   onFocus={() => setIsInternalTestEmailSuggestionsOpen(!selectedInternalTestMailbox && internalTestEmail.trim().length >= 2)}
                   onBlur={() => window.setTimeout(() => setIsInternalTestEmailSuggestionsOpen(false), 150)}
-                  placeholder="your-test-address@yageo.com"
+                  placeholder="@yageo.com"
                   role="combobox"
                   aria-expanded={isInternalTestEmailSuggestionsOpen}
                   aria-controls="admin-test-email-suggestions"

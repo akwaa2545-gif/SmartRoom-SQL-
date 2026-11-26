@@ -68,7 +68,7 @@ The API accepts JSON request bodies up to 64 KB. Browser origins must be listed 
 | Method | Path | Auth | Request | Success data |
 | --- | --- | --- | --- |
 | `GET` | `/api/mailboxes?query=<text>` | Firebase ID token | Query must be 2–254 chars | `{ users: [...] }` maximum 10 normalized mailbox records |
-| `POST` | `/api/mailboxes/lookup` | Firebase ID token | `{ "email": "person@yageo.com" }` | `{ exists: true, email, user }` |
+| `POST` | `/api/mailboxes/lookup` | Firebase ID token | `{ "email": "<company-mailbox>" }` | `{ exists: true, email, user }` |
 
 Both routes invoke the configured Power Automate directory flow. Only the host PC knows the signed flow URL.
 

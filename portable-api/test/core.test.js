@@ -22,8 +22,8 @@ test('accepts safe booking document identifiers only', () => {
 });
 
 test('extracts users returned inside a Power Automate response body', () => {
-  const users = extractLookupUsers({ body: JSON.stringify({ value: [{ mail: 'person@yageo.com' }] }) });
-  assert.deepEqual(users, [{ mail: 'person@yageo.com' }]);
+  const users = extractLookupUsers({ body: JSON.stringify({ value: [{ mail: 'person@example.test' }] }) });
+  assert.deepEqual(users, [{ mail: 'person@example.test' }]);
 });
 
 test('identifies a booking before its check-in window', () => {

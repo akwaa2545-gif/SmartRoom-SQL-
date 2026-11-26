@@ -2,6 +2,25 @@
 
 This service runs on a domain-joined Windows PC, uses the local SQL Server only for email audit records, and keeps the existing Firebase Hosting and Firestore booking data.
 
+## Isolated local development
+
+Use Node.js 22 and a SQL Server instance dedicated to local testing. Configure its TCP listener on `127.0.0.1:14330` and create `SmartRoomLocal` with a separate `smartroom_local_dev` login and a new password. Apply the SQL schema to that database with synthetic data. Some scripts, including `005_sql_bookings.sql`, `006_sql_operational_data.sql`, and `011_booking_actual_end_time.sql`, contain `USE [SmartRoom]` directives. Change those directives to `USE [SmartRoomLocal]` in temporary copies before running them against the local instance. For scheduling and the background worker, include the email audit and queue tables. Add at least one fixture room to see the schedule.
+
+Create the Git-ignored `portable-api/.env.local` with `SQL_PASSWORD` set to the new local login password. This file accepts only that setting. The local API fixes all hosts, ports, the database and login names, and the allowed browser origin. It uses the `demo-smartroom-local` project with the Auth and Firestore emulators. It rejects conflicting Firebase settings, production credential paths, and inherited proxy variables before initialization.
+
+Create `.env.portable-local.local` at the repository root with `VITE_SMARTROOM_API_URL=http://127.0.0.1:8787`. Vite uses this Git-ignored file in `portable-local` mode.
+
+Install the backend dependencies with `npm --prefix portable-api ci`. Once the prerequisites are set up, run these in separate terminal sessions from the repository root. The emulators require the Firebase CLI and its local emulator prerequisites.
+
+```powershell
+firebase emulators:start --config firebase.portable-local.json --project demo-smartroom-local --only auth,firestore
+npm --prefix portable-api run mail:local
+npm --prefix portable-api run start:local
+npm run dev:portable-local
+```
+
+Open `http://127.0.0.1:3000`. Vite validates the API URL and restricts browser data connections to the dev server, Portable API, and Auth emulator. The API's `/health` endpoint checks process availability. Open the Dashboard with a fixture room to verify local Auth and SQL together. The mail stub can look up `fixture@yageo.com` and discards outgoing mail. Legacy callable-only actions are unavailable in this profile.
+
 ## First-time setup
 
 1. Install Node.js 20 LTS on the PC.

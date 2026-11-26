@@ -3,6 +3,8 @@ const crypto = require("node:crypto");
 const http = require("node:http");
 const https = require("node:https");
 const path = require("node:path");
+const localMode = process.argv.includes("--local");
+const localConfig = localMode ? require("./local-config").getLocalConfig() : null;
 const admin = require("firebase-admin");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const sql = require("mssql");
@@ -37,12 +39,16 @@ const {
   getClientIp,
 } = require("./admin-activity");
 
-const config = getConfig();
-const serviceAccount = JSON.parse(
-  fs.readFileSync(config.serviceAccountPath, "utf8"),
-);
-admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
-const databaseId = process.env.FIREBASE_DATABASE_ID;
+const config = localConfig ?? getConfig();
+if (localMode) {
+  admin.initializeApp({ projectId: config.firebaseProjectId });
+} else {
+  const serviceAccount = JSON.parse(
+    fs.readFileSync(config.serviceAccountPath, "utf8"),
+  );
+  admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
+}
+const databaseId = localMode ? undefined : process.env.FIREBASE_DATABASE_ID;
 const db = databaseId ? getFirestore(databaseId) : getFirestore();
 const pool = new sql.ConnectionPool(config.sql);
 const requestTimes = new Map();
@@ -188,6 +194,7 @@ async function callFlow(flowUrl, payload, label) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(15_000),
+      redirect: config.flowRedirect,
     });
   } catch (cause) {
     throw new ApiError(

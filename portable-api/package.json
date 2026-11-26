@@ -6,8 +6,10 @@
   "engines": { "node": ">=20 <25" },
   "scripts": {
     "start": "node src/server.js",
+    "start:local": "node src/server.js --local",
+    "mail:local": "node scripts/local-mail-stub.js",
     "deploy-agent": "node scripts/deployment-supervisor.js",
-    "test": "node --test"
+    "test": "node --test \"test/**/*.test.js\""
   },
   "dependencies": {
     "firebase-admin": "^12.7.0",

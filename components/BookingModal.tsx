@@ -458,7 +458,7 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
                                         value={employeeId}
                                         onChange={(e) => setEmployeeId(e.target.value.replace(/\D/g, ''))}
                                         className="w-full pl-9 pr-3 py-2.5 text-base sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent"
-                                        placeholder="2606801"
+                                        placeholder="#######"
                                     />
                                 </div>
                             </div>
@@ -494,7 +494,7 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
                                     value={deskNumber}
                                     onChange={(e) => setDeskNumber(e.target.value.replace(/\D/g, ''))}
                                     className="w-full pl-9 pr-3 py-2.5 text-base sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent font-medium"
-                                    placeholder={language === 'th' ? "เช่น 2516" : "e.g. 2516"}
+                                    placeholder={language === 'th' ? "เช่น ####" : "e.g. ####"}
                                 />
                             </div>
                         </div>

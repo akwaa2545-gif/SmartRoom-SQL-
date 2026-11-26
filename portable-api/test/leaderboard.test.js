@@ -32,21 +32,21 @@ test('returns a safe, deterministic top five leaderboard', () => {
   assert.ok(entries.every((entry) => !Object.hasOwn(entry, 'emailKey')));
 });
 
-test('assigns the five monthly rank mascots to corporate-email leaderboard users', () => {
+test('assigns the five monthly rank mascots to leaderboard users with email addresses', () => {
   const rewards = monthlyMascotRewards([
-    { EmailKey: 'email:one@yageo.com', EmailDisplayName: 'One', BookedMinutes: 60, BookingCount: 5 },
-    { EmailKey: 'email:two@yageo.com', EmailDisplayName: 'Two', BookedMinutes: 120, BookingCount: 4 },
-    { EmailKey: 'email:three@yageo.com', EmailDisplayName: 'Three', BookedMinutes: 90, BookingCount: 3 },
-    { EmailKey: 'email:four@yageo.com', EmailDisplayName: 'Four', BookedMinutes: 60, BookingCount: 2 },
-    { EmailKey: 'email:five@yageo.com', EmailDisplayName: 'Five', BookedMinutes: 30, BookingCount: 1 },
+    { EmailKey: 'email:one@example.test', EmailDisplayName: 'One', BookedMinutes: 60, BookingCount: 5 },
+    { EmailKey: 'email:two@example.test', EmailDisplayName: 'Two', BookedMinutes: 120, BookingCount: 4 },
+    { EmailKey: 'email:three@example.test', EmailDisplayName: 'Three', BookedMinutes: 90, BookingCount: 3 },
+    { EmailKey: 'email:four@example.test', EmailDisplayName: 'Four', BookedMinutes: 60, BookingCount: 2 },
+    { EmailKey: 'email:five@example.test', EmailDisplayName: 'Five', BookedMinutes: 30, BookingCount: 1 },
   ]);
 
   assert.deepEqual(rewards, [
-    { email: 'one@yageo.com', mascotId: 'king-cat', rank: 1 },
-    { email: 'two@yageo.com', mascotId: 'bunny', rank: 2 },
-    { email: 'three@yageo.com', mascotId: 'pig', rank: 3 },
-    { email: 'four@yageo.com', mascotId: 'penguin', rank: 4 },
-    { email: 'five@yageo.com', mascotId: 'panda', rank: 5 },
+    { email: 'one@example.test', mascotId: 'king-cat', rank: 1 },
+    { email: 'two@example.test', mascotId: 'bunny', rank: 2 },
+    { email: 'three@example.test', mascotId: 'pig', rank: 3 },
+    { email: 'four@example.test', mascotId: 'penguin', rank: 4 },
+    { email: 'five@example.test', mascotId: 'panda', rank: 5 },
   ]);
 });
 

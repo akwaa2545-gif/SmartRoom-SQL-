@@ -1,20 +1,38 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
-import { getFunctions } from 'firebase/functions';
+import { connectAuthEmulator, getAuth, signInAnonymously, type User } from 'firebase/auth';
+import { connectFirestoreEmulator, getFirestore, doc, getDocFromServer } from 'firebase/firestore';
+import { connectFunctionsEmulator, getFunctions } from 'firebase/functions';
 import firebaseConfig from './firebase-applet-config.json';
+export const isPortableLocalDevelopment =
+  (import.meta as { env?: { MODE?: string } }).env?.MODE === 'portable-local';
 
 // Initialize Firebase App
-const app = initializeApp(firebaseConfig);
+const app = initializeApp(isPortableLocalDevelopment ? {
+  projectId: 'demo-smartroom-local',
+  apiKey: 'demo-smartroom-local-key',
+  appId: 'demo-smartroom-local-app',
+} : firebaseConfig);
 
 // Initialize Firestore using the designated Cloud Database ID to bypass the applet constraints
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = isPortableLocalDevelopment ? getFirestore(app) : getFirestore(app, firebaseConfig.firestoreDatabaseId);
+if (isPortableLocalDevelopment) connectFirestoreEmulator(db, '127.0.0.1', 8080);
 
 // Initialize Firebase Auth
-export const auth = getAuth();
+export const auth = getAuth(app);
+if (isPortableLocalDevelopment) connectAuthEmulator(auth, 'http://127.0.0.1:9099');
+
+let pendingSignIn: Promise<User> | undefined;
+
+export function ensureFirebaseUser(): Promise<User> {
+  pendingSignIn ??= auth.authStateReady()
+    .then(async () => auth.currentUser ?? (await signInAnonymously(auth)).user)
+    .finally(() => { pendingSignIn = undefined; });
+  return pendingSignIn;
+}
 
 // Initialize Cloud Functions for trusted server-side admin operations
 export const functions = getFunctions(app);
+if (isPortableLocalDevelopment) connectFunctionsEmulator(functions, '127.0.0.1', 5001);
 
 // Standardized Operation Types for Error Logging
 export enum OperationType {
