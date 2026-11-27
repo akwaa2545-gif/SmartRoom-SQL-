@@ -93,6 +93,8 @@ import {
   getPortableRooms,
   isPortableMailApiEnabled,
   lookupPortableMailbox,
+  type PortableMailboxLookupResponse,
+  type PortableMailboxUser,
   requestPortableLocalNetworkAccess,
   runPortableAdminTool,
   type PortableBooking,
@@ -1779,15 +1781,16 @@ const SmartRoomApplication: React.FC = () => {
     };
   };
 
-  const verifyYageoMailbox = async (email: string) => {
+  const verifyYageoMailbox = async (email: string): Promise<PortableMailboxUser | undefined> => {
     const data = isPortableMailApiEnabled()
       ? await lookupPortableMailbox(email)
       : ((await httpsCallable(functions, "lookupYageoMailbox")({ email }))
-          .data as { exists?: boolean });
+          .data as PortableMailboxLookupResponse);
 
     if (!data.exists) {
       throw new Error(uiText(language, "No active YAGEO mailbox matched this email address.", "ไม่พบอีเมล YAGEO ที่เปิดใช้งานตรงกับที่อยู่นี้", "一致する有効なYAGEOメールボックスがありません。", "找不到符合此位址的有效 YAGEO 信箱。", "找不到与此地址匹配的有效 YAGEO 邮箱。"));
     }
+    return data.user;
   };
 
   const markBookingNoShow = async (bookingId: string) => {
@@ -1889,8 +1892,9 @@ const SmartRoomApplication: React.FC = () => {
           return false;
         }
 
+        let verifiedMailbox: PortableMailboxUser | undefined;
         try {
-          await verifyYageoMailbox(normalizedBookingEmail);
+          verifiedMailbox = await verifyYageoMailbox(normalizedBookingEmail);
         } catch (lookupError) {
           console.error("YAGEO mailbox lookup failed:", lookupError);
           showNotification(
@@ -1909,7 +1913,7 @@ const SmartRoomApplication: React.FC = () => {
           employeeId: bookingData.employeeId,
           deskNumber: bookingData.deskNumber || "",
           emailDisplayName: bookingData.emailDisplayName || "",
-          emailJobTitle: bookingData.emailJobTitle || "",
+          emailJobTitle: verifiedMailbox?.jobTitle?.trim() || bookingData.emailJobTitle || "",
           emailDepartment: bookingData.emailDepartment || "",
           createdByUid: auth.currentUser?.uid || "",
           email: normalizedBookingEmail,

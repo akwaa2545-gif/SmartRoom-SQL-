@@ -79,32 +79,42 @@
         85%  { border-color: #00ff44; }
         100% { border-color: #00f5ff; }
       }
-      .booking-card-details {
+      .booking-card-status {
+        visibility: hidden;
+      }
+      .booking-card-expansion {
         display: grid;
         grid-template-rows: 0fr;
         opacity: 0;
         visibility: hidden;
         overflow-wrap: anywhere;
-        transition: grid-template-rows 200ms ease, opacity 200ms ease,
-          visibility 200ms step-end;
-      }
-      .booking-card:focus-visible > .booking-card-details {
-        grid-template-rows: 1fr;
-        opacity: 1;
-        visibility: visible;
-        transition-timing-function: ease, ease, step-start;
+        transition: grid-template-rows 200ms ease, opacity 200ms ease, visibility 200ms step-end;
       }
       @media (hover: hover) {
-        .booking-card:hover > .booking-card-details {
+        .booking-card:hover .booking-card-status {
+          visibility: visible;
+        }
+        .booking-card:hover > .booking-card-expansion {
           grid-template-rows: 1fr;
           opacity: 1;
           visibility: visible;
           transition-timing-function: ease, ease, step-start;
         }
       }
+      .booking-card-popover {
+        overflow-wrap: anywhere;
+        animation: booking-card-popover-in 150ms ease-out;
+      }
+      @keyframes booking-card-popover-in {
+        from { opacity: 0; }
+        to { opacity: 1; }
+      }
       @media (prefers-reduced-motion: reduce) {
-        .booking-card-details {
+        .booking-card-expansion {
           transition: none;
+        }
+        .booking-card-popover {
+          animation: none;
         }
       }
       .booking-it-neon {
@@ -630,6 +640,58 @@
         border-color: #64748b;
         --tw-ring-color: #64748b;
       }
+      .timeline-floating-field {
+        --timeline-field-height: 2.75rem;
+        position: relative;
+        min-width: 0;
+      }
+      .timeline-floating-field > :is(input, .timeline-department-trigger) {
+        height: var(--timeline-field-height);
+        min-width: 0;
+        background-color: #fff;
+      }
+      .timeline-floating-field > input {
+        display: block;
+      }
+      .timeline-floating-field > .timeline-floating-label {
+        position: absolute;
+        z-index: 1;
+        top: calc(var(--timeline-field-height) / 2);
+        left: 0.5rem;
+        max-width: calc(100% - 1.25rem);
+        padding: 0 0.25rem;
+        color: #475569;
+        font-size: 0.75rem;
+        font-weight: 600;
+        line-height: 1rem;
+        overflow-wrap: anywhere;
+        transform: translateY(-50%);
+        transition: top 160ms ease, font-size 160ms ease, color 160ms ease, background-color 160ms ease;
+      }
+      .timeline-department-field > .timeline-floating-label {
+        max-width: calc(100% - 2.5rem);
+      }
+      .timeline-floating-field:has(> :is(input, .timeline-department-trigger):is(:focus, [data-filled="true"], :-webkit-autofill)) > .timeline-floating-label {
+        top: 0;
+        background-color: #fff;
+        font-size: 0.6875rem;
+      }
+      .timeline-floating-field:has(> :is(input, .timeline-department-trigger):focus) > .timeline-floating-label {
+        color: #b54e2e;
+      }
+      .timeline-booking-panel .timeline-floating-field > :is(input, .timeline-department-trigger):focus {
+        border-color: #e5673e;
+        --tw-ring-color: #e5673e;
+      }
+      .timeline-department-option:is(:hover, [data-active="true"], [aria-selected="true"]) {
+        background-color: #fff2ec;
+        color: #b54e2e;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .timeline-floating-field > .timeline-floating-label {
+          transition: none;
+        }
+      }
       .timeline-booking-dock[data-open="true"] .timeline-booking-panel {
         opacity: 1;
         transform: translateX(0);
@@ -674,22 +736,24 @@
         }
       }
       .timeline-grid-table {
+        --timeline-room-width: 11rem;
+        --timeline-min-slot-width: 11rem;
         table-layout: fixed;
+        width: 100%;
+        min-width: calc(var(--timeline-room-width) + var(--timeline-hours, 12) * var(--timeline-min-slot-width));
       }
-      .timeline-grid-slot {
-        width: clamp(96px, calc((100cqw - 8rem) / var(--timeline-hours, 12)), 142px);
-        min-width: clamp(96px, calc((100cqw - 8rem) / var(--timeline-hours, 12)), 142px);
+      .timeline-grid-room {
+        width: var(--timeline-room-width);
       }
-      @supports not (width: 1cqw) {
-        .timeline-grid-slot {
-          width: clamp(96px, calc((100vw - 13.75rem) / var(--timeline-hours, 12)), 142px);
-          min-width: clamp(96px, calc((100vw - 13.75rem) / var(--timeline-hours, 12)), 142px);
-        }
+      td.timeline-grid-slot {
+        padding: 0.125rem;
+      }
+      td.timeline-grid-slot > :is(.booking-card, button) {
+        height: 6.5rem;
       }
       @media (max-width: 640px) {
-        .timeline-grid-slot {
-          width: 112px;
-          min-width: 112px;
+        .timeline-grid-table {
+          --timeline-room-width: 7rem;
         }
       }
       .timeline-grid-sticky {
@@ -707,20 +771,6 @@
         line-clamp: 2;
         overflow: hidden;
         word-break: break-word;
-      }
-      .timeline-grid-purpose {
-        display: block;
-        max-width: 100%;
-        min-width: 0;
-        overflow: hidden;
-        white-space: nowrap;
-      }
-      .timeline-grid-purpose-track {
-        display: block;
-        max-width: 100%;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
       }
       @media (prefers-reduced-motion: reduce) {
         .booking-it-neon,

@@ -192,7 +192,7 @@ const RoomCard: React.FC<RoomCardProps> = ({
                         className={`w-2 h-2 rounded-full mr-2 flex-shrink-0 ${getBookingDepartmentDotClass(booking.department)}`}
                       ></span>
                       <span className="font-medium truncate text-inherit">
-                        {translateText(booking.title, language)}
+                        {booking.title}
                       </span>
                       <span
                         title={

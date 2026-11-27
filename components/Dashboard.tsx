@@ -24,8 +24,9 @@ import {
   CheckCircle
 } from 'lucide-react';
 import { TRANSLATIONS, formatTimeString, formatDate, translateText, isRoomClosedAt, isRoomClosedAllDay, formatDepartment, getDepartmentSelectOptions, formatTimeRange, localeOf, uiText, type Language } from '../translations';
-import { getBookingDepartmentBadgeClass, getBookingDepartmentClassForState, getBookingDepartmentClass } from '../bookingVisualStyles';
-import BookingCardDetails from './BookingCardDetails';
+import { getBookingDepartmentClassForState } from '../bookingVisualStyles';
+import BookingCard from './BookingCard';
+import BookingDepartmentDropdown from './BookingDepartmentDropdown';
 import CheckInValidationModal from './CheckInValidationModal';
 import ConfirmationModal from './ConfirmationModal';
 import { clearBookingInfo, readBookingInfo, saveBookingInfo } from '../utils/rememberedBookingInfo';
@@ -33,9 +34,11 @@ import { clearBookingInfo, readBookingInfo, saveBookingInfo } from '../utils/rem
 import { BOOKABLE_HOURS, BOOKING_START_HOUR, BOOKING_END_HOUR, DEPARTMENTS } from '../constants';
 import { functions } from '../firebase';
 import { BookingDisplayState, getBookingDisplayState as getSharedBookingDisplayState, isBookingNoCheckIn } from '../utils/bookingStatus';
-import { getPortableLeaderboard, isPortableMailApiEnabled, lookupPortableMailbox, PortableLeaderboard, searchPortableMailboxes } from '../utils/portableMailApi';
+import { getPortableLeaderboard, isPortableMailApiEnabled, lookupPortableMailbox, PortableLeaderboard, searchPortableMailboxes, type PortableMailboxLookupResponse, type PortableMailboxUser as YageoMailboxUser } from '../utils/portableMailApi';
 import { calculateLeaderboardStats, getLeaderboardHonorInfo } from '../utils/leaderboardStats';
 import { groupBookingHours } from '../utils/bookingRanges';
+import { getRoomAvailability } from '../utils/roomAvailability';
+import { readVisibleTimeSlotEdges } from '../utils/timelineScroll';
 import { useTimelineDragSelection } from '../utils/useTimelineDragSelection';
 import { MascotAssignments, normalizeMascotEmail } from '../utils/mascots';
 import { AssignedMascot } from './LeaderboardPanel';
@@ -63,14 +66,6 @@ interface DashboardProps {
   onActiveViewChange?: (view: DashboardMainView) => void;
   onTimelineBookingPanelChange?: (isOpen: boolean) => void;
   mascotAssignments?: MascotAssignments;
-}
-
-interface YageoMailboxUser {
-  displayName?: string;
-  mail?: string;
-  userPrincipalName?: string;
-  department?: string;
-  jobTitle?: string;
 }
 
 const getMailboxEmail = (user: YageoMailboxUser) => (
@@ -202,6 +197,7 @@ const Dashboard: React.FC<DashboardProps> = ({
     onConfirm: () => { },
   });
   const [internalActiveView, setInternalActiveView] = useState<DashboardMainView>('status');
+  const [timelineRoomFocus, setTimelineRoomFocus] = useState<{ roomId: string; date: string } | null>(null);
   const dashboardActiveView = activeView || internalActiveView;
   const setDashboardActiveView = (view: DashboardMainView) => {
     setInternalActiveView(view);
@@ -316,6 +312,9 @@ const Dashboard: React.FC<DashboardProps> = ({
 
   useEffect(() => {
     setTimelineSelection(null);
+    setTimelineRoomFocus(previous => dashboardActiveView === 'timeline' && selectedRoomId === 'ALL' && previous?.date === dateStr
+      ? previous
+      : null);
   }, [dashboardActiveView, dateStr, selectedRoomId]);
 
   useEffect(() => {
@@ -367,6 +366,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   // Define bookable blocks: 07:00 - 19:00, with the last selectable block ending at 19:00.
   const hours = useMemo(() => BOOKABLE_HOURS, []);
   const timelineGridScrollRef = useRef<HTMLDivElement | null>(null);
+  const focusedTimelineRoomId = timelineRoomFocus?.date === dateStr ? timelineRoomFocus.roomId : undefined;
   const currentTimelineHour = Math.min(Math.max(liveTime.getHours(), BOOKING_START_HOUR), BOOKING_END_HOUR - 1);
 
   const getLocalDateString = (date: Date) => {
@@ -377,19 +377,44 @@ const Dashboard: React.FC<DashboardProps> = ({
   };
 
   useEffect(() => {
-    if (selectedRoomId !== 'ALL' || dashboardActiveView !== 'timeline' || !isToday) return;
+    if (selectedRoomId !== 'ALL' || dashboardActiveView !== 'timeline' || !isToday || focusedTimelineRoomId) return;
 
     const currentHourIndex = hours.findIndex(hour => hour === currentTimelineHour);
     if (currentHourIndex < 0) return;
 
-    window.requestAnimationFrame(() => {
+    const frame = window.requestAnimationFrame(() => {
       if (!timelineGridScrollRef.current) return;
       timelineGridScrollRef.current.scrollTo({
         left: currentHourIndex * 140,
         behavior: 'smooth'
       });
     });
-  }, [dashboardActiveView, currentTimelineHour, hours, isToday, selectedRoomId]);
+    return () => window.cancelAnimationFrame(frame);
+  }, [dashboardActiveView, currentTimelineHour, hours, isToday, selectedRoomId, focusedTimelineRoomId]);
+
+  useEffect(() => {
+    if (selectedRoomId !== 'ALL' || dashboardActiveView !== 'timeline' || !focusedTimelineRoomId) return;
+
+    const frame = window.requestAnimationFrame(() => {
+      const grid: HTMLDivElement | null = timelineGridScrollRef.current;
+      if (!grid) return;
+      const row = Array.from(grid.querySelectorAll<HTMLTableRowElement>('tbody tr[data-room-id]'))
+        .find(item => item.dataset.roomId === focusedTimelineRoomId);
+      if (!row) return;
+
+      const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+      row.cells[0]?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior });
+      const slot = row.querySelector<HTMLButtonElement>('button[data-timeline-slot]:enabled');
+      if (!slot) return;
+      const column = grid.querySelector(`th[data-timeline-hour="${slot.dataset.timelineSlot}"]`);
+      if (column) {
+        const { left } = readVisibleTimeSlotEdges(grid);
+        grid.scrollTo({ left: grid.scrollLeft + column.getBoundingClientRect().left - left, behavior });
+      }
+      slot.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [dashboardActiveView, focusedTimelineRoomId, selectedRoomId]);
 
   const getMaintenanceAt = (room: Room, targetDateStr: string, hour?: number): { closed: boolean; reason?: string } => {
     const currentClosure = isRoomClosedAt(room, targetDateStr, hour, liveTime);
@@ -475,17 +500,38 @@ const Dashboard: React.FC<DashboardProps> = ({
     return t.waitForVerify;
   };
 
-  const getBookingStatusBadgeClass = (state: BookingDisplayState, department?: string, context?: 'timeline') => {
+  const getBookingStatusBadgeClass = (state: BookingDisplayState) => {
     if (state === 'noCheckIn') return 'bg-rose-100 text-rose-800 border-rose-200';
     if (state === 'pending') return 'bg-orange-100 text-orange-800 border-orange-200';
 
-    const departmentBadgeClass = (context === 'timeline' && department) ? getBookingDepartmentBadgeClass(department, { context }) : '';
     if (state === 'roomInUse') return 'bg-rose-500 text-white border-rose-300 ring-2 ring-rose-100 shadow-md animate-pulse';
-    if (departmentBadgeClass) return departmentBadgeClass;
     if (state === 'waitForVerify' || state === 'confirmed') return 'bg-amber-100 text-amber-900 border border-amber-200';
     if (state === 'verified') return 'bg-cyan-100 text-cyan-800 border-cyan-200';
     if (state === 'used') return 'bg-slate-100 text-slate-600 border-slate-205';
     return 'bg-amber-100 text-amber-900';
+  };
+
+  const renderBookingCard = (booking: Booking, showTime = false) => {
+    const state = getBookingDisplayState(booking);
+    const rank = getBookingLeaderboardRank(booking);
+    const honor = getLeaderboardHonorInfo(rank, language);
+    const mascot = getAssignedMascot(booking);
+
+    return (
+      <React.Fragment key={booking.id}>
+        <BookingCard
+          booking={booking}
+          language={language}
+          status={state}
+          statusLabel={getBookingDisplayLabel(booking)}
+          statusTooltip={state === 'waitForVerify' || state === 'roomInUse' || state === 'noCheckIn' ? checkInWindowTooltip : undefined}
+          showTime={showTime}
+          className={honor?.frameClass}
+          organizerAdornment={honor && <span title={honor.shortTitle + ' #' + rank}>{honor.icon}</span>}
+          mascot={mascot && <AssignedMascot mascotId={mascot} isUsed={state === 'used'} language={language} />}
+        />
+      </React.Fragment>
+    );
   };
 
   // Helper inside All-Room cards stats calculation
@@ -539,8 +585,7 @@ const Dashboard: React.FC<DashboardProps> = ({
     return {
       todaysBookings: roomBookings,
       isOccupied: !!activeBooking,
-      isPending: !!pendingBooking,
-      currentBooking: activeBooking || null
+      isPending: !!pendingBooking
     };
   };
 
@@ -592,6 +637,12 @@ const Dashboard: React.FC<DashboardProps> = ({
     setBookingError(null);
   };
 
+  const openRoomTimeline = (roomId: string) => {
+    clearTimelineSelection();
+    setTimelineRoomFocus({ roomId, date: dateStr });
+    setDashboardActiveView('timeline');
+  };
+
   const toggleTimelineSlot = (roomId: string, hour: number) => {
     const selected = timelineRoom?.id === roomId ? timelineHours : [];
     const next = selected.includes(hour)
@@ -603,6 +654,7 @@ const Dashboard: React.FC<DashboardProps> = ({
 
   const timelineDrag = useTimelineDragSelection({
     scrollRef: timelineGridScrollRef,
+    panelOpen: isTimelineBookingPanelOpen,
     context: `${selectedRoomId}/${dashboardActiveView}/${dateStr}/${isSubmitting}`,
     getRange: (roomId, anchorHour, targetHour) => {
       const room = rooms.find(item => item.id === roomId);
@@ -643,6 +695,11 @@ const Dashboard: React.FC<DashboardProps> = ({
   const displayedTimelinePanelDetails = timelineRoom && dragPreview && dragPreviewRoom
     ? { roomName: dragPreviewRoom.name, selection: { ...dragPreview, date: dateStr } }
     : timelinePanelDetails;
+  const timelineSummaryRanges = groupBookingHours(displayedTimelinePanelDetails?.selection.hours ?? []);
+  const formatBookingDuration = useMemo(
+    () => new Intl.NumberFormat(language, { style: 'unit', unit: 'hour', unitDisplay: 'long' }).format,
+    [language],
+  );
   const isTimelineEmailConfirmation = !!timelinePanelDetails && emailConfirmModal.isOpen &&
     emailConfirmModal.timelineSelection === timelinePanelDetails.selection;
   const confirmEmailText = uiText(language, 'Yes, correct', 'ใช่, ถูกต้อง', "はい、間違いありません", "是，正確", "是，正确");
@@ -677,10 +734,10 @@ const Dashboard: React.FC<DashboardProps> = ({
     return { status: 'free' as const, booking: null };
   };
 
-  const formatSelectedRanges = (hoursList: number[]) => groupBookingHours(hoursList).map(({ startHour, endHour }) =>
-    formatTimeRange(`${String(startHour).padStart(2, '0')}:00`, `${String(endHour).padStart(2, '0')}:00`, language)
-  );
-  const getSelectedRangesStr = (hoursList: number[]) => formatSelectedRanges(hoursList).join(', ');
+  const formatSelectedRange = (startHour: number, endHour: number) =>
+    formatTimeRange(`${String(startHour).padStart(2, '0')}:00`, `${String(endHour).padStart(2, '0')}:00`, language);
+  const getSelectedRangesStr = (hoursList: number[]) => groupBookingHours(hoursList)
+    .map(({ startHour, endHour }) => formatSelectedRange(startHour, endHour)).join(', ');
 
   const canCheckIn = (b: Booking) => {
     if (b.actualStartTime) return false;
@@ -800,7 +857,7 @@ const Dashboard: React.FC<DashboardProps> = ({
             {selectedEmail}
           </div>
           {getMailboxRoleLine(user) && (
-            <div className="truncate text-xs font-bold uppercase tracking-wide text-indigo-600 mt-1">
+            <div className="truncate text-xs font-bold tracking-wide text-indigo-600 mt-1">
               {getMailboxRoleLine(user)}
             </div>
           )}
@@ -842,9 +899,9 @@ const Dashboard: React.FC<DashboardProps> = ({
       return selectedEmailUser;
     }
 
-    const data = (isPortableMailApiEnabled()
+    const data = isPortableMailApiEnabled()
       ? await lookupPortableMailbox(normalizedEmail)
-      : (await httpsCallable(functions, 'lookupYageoMailbox')({ email: normalizedEmail })).data) as { exists?: boolean; email?: string; user?: YageoMailboxUser };
+      : (await httpsCallable(functions, 'lookupYageoMailbox')({ email: normalizedEmail })).data as PortableMailboxLookupResponse;
     const responseEmail = (data.email || '').trim().toLowerCase();
     const responseUserEmail = data.user ? getMailboxEmail(data.user) : '';
 
@@ -878,7 +935,7 @@ const Dashboard: React.FC<DashboardProps> = ({
         employeeId: employeeId.trim(),
         email: normalizedEmail,
         emailDisplayName: verifiedEmailUser.displayName || '',
-        emailJobTitle: verifiedEmailUser.jobTitle || '',
+        emailJobTitle: verifiedEmailUser.jobTitle?.trim() || '',
         emailDepartment: verifiedEmailUser.department || '',
         deskNumber: deskNumber.trim(),
         ranges,
@@ -966,12 +1023,12 @@ const Dashboard: React.FC<DashboardProps> = ({
     }
 
     if (!deskNumber.trim()) {
-      setBookingError(uiText(language, 'Please enter the desk number.', 'กรุณากรอกเบอร์โต๊ะ', "内線番号を入力してください。", "請輸入桌機分機號碼。", "请输入办公电话分机号。"));
+      setBookingError(t.deskNumberRequired);
       return;
     }
 
     if (!/^\d{4}$/.test(deskNumber.trim())) {
-      setBookingError(uiText(language, 'Desk number must be exactly 4 digits.', 'กรุณากรอกเบอร์โต๊ะเป็นตัวเลขสี่หลัก (4 ตัวเท่านั้น)', "内線番号は4桁の数字で入力してください。", "分機號碼須為 4 位數字。", "分机号须为 4 位数字。"));
+      setBookingError(t.deskNumberFourDigits);
       return;
     }
 
@@ -1002,7 +1059,7 @@ const Dashboard: React.FC<DashboardProps> = ({
             {getMailboxEmail(verifiedEmailUser)}
           </div>
           {getMailboxRoleLine(verifiedEmailUser) && (
-            <div className="truncate text-xs font-bold uppercase tracking-wide text-indigo-600 mt-1">
+            <div className="truncate text-xs font-bold tracking-wide text-indigo-600 mt-1">
               {getMailboxRoleLine(verifiedEmailUser)}
             </div>
           )}
@@ -1056,8 +1113,21 @@ const Dashboard: React.FC<DashboardProps> = ({
     return [...rooms].sort((a, b) => a.name.localeCompare(b.name, 'th'));
   }, [rooms]);
 
-  const renderBookingForm = (isTimelineBooking: boolean) => (
-    <form
+  const renderBookingForm = (isTimelineBooking: boolean) => {
+    const floatingFieldClass = isTimelineBooking ? 'timeline-floating-field' : undefined;
+    const fieldId = (field: string) => isTimelineBooking ? 'timeline-booking-' + field : undefined;
+    const renderFieldLabel = (field: string, label: string) => (
+      <label
+        id={isTimelineBooking ? `${fieldId(field)}-label` : undefined}
+        htmlFor={fieldId(field)}
+        className={isTimelineBooking ? 'timeline-floating-label' : 'block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1'}
+      >
+        {label}
+        {' '}<span aria-hidden={isTimelineBooking || undefined} className="shrink-0 text-rose-500">*</span>
+      </label>
+    );
+
+    return <form
       id={isTimelineBooking ? 'timeline-booking-form' : undefined}
       onSubmit={handleInlineSubmit}
       noValidate
@@ -1079,96 +1149,106 @@ const Dashboard: React.FC<DashboardProps> = ({
       )}
 
       {/* Form Fields */}
-      <div className="order-3">
-        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-          {t.meetingTitle} <span className="text-rose-500">*</span>
-        </label>
+      <div className={isTimelineBooking ? 'order-3 timeline-floating-field' : 'order-3'}>
+        {renderFieldLabel('purpose', t.meetingTitle)}
         <input
+          id={fieldId('purpose')}
           type="text"
           required
           value={title}
+          data-filled={isTimelineBooking ? title !== '' : undefined}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder={uiText(language, 'Meeting', 'ประชุม', "会議", "會議", "会议")}
+          placeholder={isTimelineBooking ? undefined : uiText(language, 'Meeting', 'ประชุม', "会議", "會議", "会议")}
           className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 font-medium text-slate-800"
         />
       </div>
 
       <div className="order-4 grid grid-cols-2 gap-3">
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-            {t.organizerName} <span className="text-rose-500">*</span>
-          </label>
+        <div className={floatingFieldClass}>
+          {renderFieldLabel('organizer', t.organizerName)}
           <input
+            id={fieldId('organizer')}
             type="text"
             required
             value={organizer}
+            data-filled={isTimelineBooking ? organizer !== '' : undefined}
             onChange={(e) => setOrganizer(e.target.value)}
-            placeholder={uiText(language, 'Name', 'Name', "氏名", "姓名", "姓名")}
+            placeholder={isTimelineBooking ? undefined : uiText(language, 'Name', 'Name', "氏名", "姓名", "姓名")}
             className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 font-medium text-slate-800"
           />
         </div>
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-            {t.department} <span className="text-rose-500">*</span>
-          </label>
-          <select
-            required
-          value={department}
-            onChange={(e) => {
-              setDepartment(e.target.value);
-              setIsDepartmentManuallySelected(true);
-            }}
-            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 font-semibold text-slate-800"
-          >
-            <option value="">-- {t.selectDept} --</option>
-            {getDepartmentSelectOptions(DEPARTMENTS).map(({ value, label }) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </select>
+        <div className={isTimelineBooking ? 'timeline-floating-field timeline-department-field' : undefined}>
+          {renderFieldLabel('department', t.department)}
+          {isTimelineBooking ? (
+            <BookingDepartmentDropdown
+              id="timeline-booking-department"
+              value={department}
+              options={getDepartmentSelectOptions(DEPARTMENTS)}
+              onChange={value => {
+                setDepartment(value);
+                setIsDepartmentManuallySelected(true);
+              }}
+            />
+          ) : (
+            <select
+              required
+              value={department}
+              onChange={(e) => {
+                setDepartment(e.target.value);
+                setIsDepartmentManuallySelected(true);
+              }}
+              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 font-semibold text-slate-800"
+            >
+              <option value="">-- {t.selectDept} --</option>
+              {getDepartmentSelectOptions(DEPARTMENTS).map(({ value, label }) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          )}
         </div>
       </div>
 
       <div className="order-5 grid grid-cols-2 gap-3">
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-            {uiText(language, 'Employee ID (7 digits)', 'รหัสพนักงาน (ตัวเลข 7 หลัก)', "社員番号（7桁）", "員工編號（7 位）", "员工编号（7 位）")} <span className="text-rose-500">*</span>
-          </label>
+        <div className={floatingFieldClass}>
+          {renderFieldLabel('employee-id', uiText(language, 'Employee ID (7 digits)', 'รหัสพนักงาน (ตัวเลข 7 หลัก)', "社員番号（7桁）", "員工編號（7 位）", "员工编号（7 位）"))}
           <input
+            id={fieldId('employee-id')}
             type="text"
             required
             maxLength={7}
             value={employeeId}
+            data-filled={isTimelineBooking ? employeeId !== '' : undefined}
             onChange={(e) => setEmployeeId(e.target.value.replace(/\D/g, ''))}
-            placeholder="#######"
+            placeholder={isTimelineBooking ? undefined : '#######'}
             className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 font-medium text-slate-800"
           />
         </div>
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-            {uiText(language, 'Desk Number', 'เบอร์โต๊ะ', "内線番号", "分機號碼", "分机号")} <span className="text-rose-500">*</span>
-          </label>
+        <div className={floatingFieldClass}>
+          {renderFieldLabel('desk-number', t.deskNumber)}
           <input
+            id={fieldId('desk-number')}
             type="text"
             required
             maxLength={4}
             value={deskNumber}
+            data-filled={isTimelineBooking ? deskNumber !== '' : undefined}
             onChange={(e) => setDeskNumber(e.target.value.replace(/\D/g, ''))}
-            placeholder="####"
+            placeholder={isTimelineBooking ? undefined : '####'}
             className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 font-medium text-slate-800"
           />
         </div>
       </div>
 
-      <div className="relative order-2">
-        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-          {uiText(language, 'YAGEO Email', 'อีเมล YAGEO', "YAGEOメールアドレス", "YAGEO 電子郵件", "YAGEO 电子邮箱")} <span className="text-rose-500">*</span>
-        </label>
+      <div className={isTimelineBooking ? 'relative order-2 timeline-floating-field' : 'relative order-2'}>
+        {renderFieldLabel('email', uiText(language, 'YAGEO Email', 'อีเมล YAGEO', "YAGEOメールアドレス", "YAGEO 電子郵件", "YAGEO 电子邮箱"))}
         <input
+          id={fieldId('email')}
           type="text"
           inputMode="email"
           required
           autoFocus={!isTimelineBooking}
           value={email}
+          data-filled={isTimelineBooking ? email !== '' : undefined}
           onChange={(e) => {
             if (selectedEmailUser || email === rememberedBookingInfo?.email) {
               setOrganizer('');
@@ -1183,7 +1263,7 @@ const Dashboard: React.FC<DashboardProps> = ({
           }}
           onFocus={() => setIsEmailSuggestionsOpen(!selectedEmailUser && email !== rememberedBookingInfo?.email && email.trim().length >= 1)}
           onBlur={() => window.setTimeout(() => setIsEmailSuggestionsOpen(false), 150)}
-          placeholder="@yageo.com"
+          placeholder={isTimelineBooking ? undefined : '@yageo.com'}
           role="combobox"
           aria-expanded={isEmailSuggestionsOpen}
           aria-controls="yageo-email-suggestions"
@@ -1202,7 +1282,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                 {getMailboxEmail(selectedEmailUser)}
               </div>
               {getMailboxRoleLine(selectedEmailUser) && (
-                <div className="truncate text-xs font-bold uppercase tracking-wide text-indigo-900">
+                <div className="truncate text-xs font-bold tracking-wide text-indigo-900">
                   {getMailboxRoleLine(selectedEmailUser)}
                 </div>
               )}
@@ -1259,7 +1339,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                         {mailboxEmail}
                       </span>
                       {getMailboxRoleLine(user) && (
-                        <span className="block truncate text-[11px] font-bold uppercase tracking-wide text-indigo-800">
+                        <span className="block truncate text-[11px] font-bold tracking-wide text-indigo-800">
                           {getMailboxRoleLine(user)}
                         </span>
                       )}
@@ -1333,8 +1413,8 @@ const Dashboard: React.FC<DashboardProps> = ({
           </button>
         </div>
       )}
-    </form>
-  );
+    </form>;
+  };
 
   const currentTimeIndicator = (
     <div className="flex shrink-0 select-none items-center space-x-1.5 whitespace-nowrap rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 shadow-xs">
@@ -1547,6 +1627,16 @@ const Dashboard: React.FC<DashboardProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
               {sortedRooms.map(room => {
                 const roomStats = getRoomStateAtDateStr(room, getAllBookingsForDate, isToday, liveTime);
+                const availability = getRoomAvailability(
+                  selectedDateObj,
+                  liveTime,
+                  bookings.filter(booking => booking.roomId === room.id),
+                  hour => getMaintenanceAt(room, dateStr, hour).closed,
+                );
+                const availabilityLabel = availability
+                  ? (availability.kind === 'availableUntil' ? t.statusAvailableUntil : t.statusNextAvailable)
+                    .replace('{time}', formatTimeString(availability.time.toTimeString().slice(0, 5), language))
+                  : t.statusNoAvailability;
 
                 const isClosedAllDayCheck = isRoomClosedAllDay(room, dateStr, liveTime);
                 const isClosedAllDay = isClosedAllDayCheck.closed;
@@ -1579,7 +1669,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                 return (
                   <div
                     key={room.id}
-                    onClick={() => setSelectedRoomId(room.id)}
+                    onClick={() => openRoomTimeline(room.id)}
                     className="group/room-card bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-xl transition-all duration-300 flex flex-col min-h-[460px] h-auto text-slate-800 cursor-pointer hover:border-brand-300 hover:scale-[1.015] relative"
                   >
                     <div
@@ -1646,6 +1736,11 @@ const Dashboard: React.FC<DashboardProps> = ({
                           </div>
                         )}
 
+                        <div className="mb-3 inline-flex max-w-full items-center gap-1.5 rounded-md border border-slate-100 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700">
+                          <Clock aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-brand-600" />
+                          <span>{availabilityLabel}</span>
+                        </div>
+
                         {/* Daily Itinerary / Scrollable Timeline */}
                         <div className="space-y-2 relative">
                           <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
@@ -1687,50 +1782,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                                       </div>
                                     );
                                   }
-                                  const b = item.data;
-                                  const noCheckIn = isNoCheckIn(b);
-                                  const displayState = getBookingDisplayState(b);
-                                  const leaderboardRank = getBookingLeaderboardRank(b);
-                                  const honor = getLeaderboardHonorInfo(leaderboardRank, language);
-
-                                  return (
-                                    <div key={b.id} tabIndex={0} className={`booking-card p-2 rounded-lg border text-[11px] transition-all relative ${
-                                      getBookingDepartmentClass(b.department, { context: 'timeline' })
-                                    } ${honor ? honor.frameClass : ''} ${noCheckIn ? 'border-rose-400 opacity-90' : b.id === roomStats.currentBooking?.id
-                                      ? 'border-slate-300/50 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.35)]'
-                                      : 'border-slate-300/40 hover:border-slate-400/60'
-                                      }`}>
-                                      <div className="flex justify-between items-start mb-0.5 gap-1.5">
-                                        <span className="font-bold text-slate-800 truncate max-w-[130px]">
-                                          {translateText(b.title, language)}
-                                        </span>
-                                        <span className="text-[9px] font-mono text-slate-500 font-bold whitespace-nowrap">
-                                          {formatTimeLocal(b.startTime, language)} - {formatTimeLocal(b.endTime, language)}
-                                        </span>
-                                      </div>
-                                      <div className="flex items-center justify-between text-[10px] text-slate-500 font-semibold gap-1">
-                                        <div className="flex items-center truncate mr-1">
-                                          <User className="w-2.5 h-2.5 mr-1 text-slate-400 shrink-0" />
-                                          <span className="truncate flex items-center gap-1 font-bold text-slate-800">
-                                            {honor && <span title={`${honor.shortTitle} #${leaderboardRank}`}>{honor.icon}</span>}
-                                            <span className="truncate">{b.organizer}</span>
-                                          </span>
-                                        </div>
-                                        <div className="flex items-center gap-1 shrink-0">
-                                          {getAssignedMascot(b) && (
-                                            <AssignedMascot mascotId={getAssignedMascot(b)!} isUsed={displayState === 'used'} language={language} />
-                                          )}
-                                          <span
-                                            title={displayState === 'waitForVerify' || displayState === 'roomInUse' || displayState === 'noCheckIn' ? checkInWindowTooltip : undefined}
-                                            className={`text-[9px] px-1.5 py-0.5 rounded font-bold border ${getBookingStatusBadgeClass(displayState, b.department, 'timeline')}`}
-                                          >
-                                            {getBookingDisplayLabel(b)}
-                                          </span>
-                                        </div>
-                                      </div>
-                                      <BookingCardDetails booking={b} language={language} />
-                                    </div>
-                                  );
+                                  return renderBookingCard(item.data, true);
                                 })}
                               </div>
                               {sortedItineraryItems.length > 2 && (
@@ -1753,7 +1805,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                           disabled={isClosedAllDay}
                           onClick={(e) => {
                             e.stopPropagation();
-                            setSelectedRoomId(room.id);
+                            openRoomTimeline(room.id);
                           }}
                           className={`flex-1 py-1.5 font-bold text-[11px] rounded-lg flex items-center justify-center space-x-1 transition-all ${isClosedAllDay
                             ? 'bg-slate-150 border border-slate-200 text-slate-400 cursor-not-allowed'
@@ -1783,10 +1835,10 @@ const Dashboard: React.FC<DashboardProps> = ({
                 onLostPointerCapture={timelineDrag.cancelPointerDrag}
                 onClickCapture={timelineDrag.handleClickCapture}
               >
-                <table className="w-full text-sm border-collapse timeline-grid-table">
+                <table className="text-sm border-collapse timeline-grid-table" style={{ '--timeline-hours': hours.length } as React.CSSProperties}>
                   <thead>
                     <tr className="bg-gradient-to-r from-cyan-50 via-sky-50 to-blue-50 border-b border-cyan-100">
-                      <th className="px-4 py-4 text-left text-xs font-bold text-sky-900 w-44 sticky left-0 bg-cyan-50 z-10 border-r border-cyan-100">{t.room}</th>
+                      <th className="timeline-grid-room px-2 py-4 text-left text-xs font-bold text-sky-900 sticky left-0 bg-cyan-50 z-10 border-r border-cyan-100 sm:px-4">{t.room}</th>
                       {hours.map(h => {
                         const startStr = `${h.toString().padStart(2, '0')}:00`;
                         const endStr = `${(h + 1).toString().padStart(2, '0')}:00`;
@@ -1800,10 +1852,9 @@ const Dashboard: React.FC<DashboardProps> = ({
                   </thead>
                   <tbody className="divide-y divide-cyan-100">
                     {sortedRooms.map(room => {
+                      const isFocusedRoom = room.id === focusedTimelineRoomId;
                       const row1Cells = hours.map(hour => {
                         const { status, booking, isPast, closureCheck } = getTimelineSlot(room, hour);
-                        const isPending = booking?.status === BookingStatus.PENDING;
-                        const isNoCheckInStatus = booking ? isNoCheckIn(booking) : false;
                         const isClosedHour = closureCheck.closed;
 
                         return {
@@ -1811,8 +1862,6 @@ const Dashboard: React.FC<DashboardProps> = ({
                           status,
                           booking,
                           isPast,
-                          isPending,
-                          isNoCheckInStatus,
                           isClosedHour,
                           closureCheck
                         };
@@ -1821,15 +1870,22 @@ const Dashboard: React.FC<DashboardProps> = ({
                       return (
                         <React.Fragment key={room.id}>
                           {/* ROW: Room Schedule */}
-                          <tr className="hover:bg-emerald-50/20">
+                          <tr data-room-id={room.id} aria-current={isFocusedRoom || undefined} className={isFocusedRoom ? 'bg-brand-50' : 'hover:bg-emerald-50/20'}>
                             {/* Room details cell */}
-                            <td className="px-4 py-4 sticky left-0 bg-white z-10 border-r border-cyan-100 shadow-sm align-middle">
-                              <div className="flex items-center">
-                                <div className={`w-2.5 h-2.5 rounded-full mr-2 shrink-0 ${room.id === 'm1' || room.id === 'm2' ? 'bg-indigo-400' : room.id.startsWith('r') ? 'bg-pink-400' : 'bg-teal-400'}`}></div>
-                                <span className="truncate text-sm font-bold text-slate-800">{room.name}</span>
-                              </div>
-                              <div className="text-xs text-slate-500 pl-4.5 font-medium mt-1 whitespace-nowrap">
-                                {room.capacity} {t.ppl}
+                            <td className={`sticky left-0 z-10 border-r border-cyan-100 shadow-sm ${isFocusedRoom ? 'bg-brand-50' : 'bg-white'}`}>
+                              <div className="timeline-room-photo absolute inset-0.5 overflow-hidden rounded-lg bg-gradient-to-r from-brand-500 to-brand-600">
+                                {room.imageUrl && (
+                                  <img src={room.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
+                                )}
+                                <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/30 to-transparent" />
+                                {isFocusedRoom && <div aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-lg ring-2 ring-inset ring-brand-500" />}
+                                <div className="absolute inset-x-2 bottom-2 text-white sm:inset-x-3 sm:bottom-3">
+                                  <div className="truncate text-sm font-bold leading-tight" title={room.name}>{room.name}</div>
+                                  <div className="mt-0.5 flex items-center gap-1 whitespace-nowrap text-[11px] font-medium text-white/90">
+                                    <Users aria-hidden="true" className="h-3 w-3 shrink-0" />
+                                    <span>{room.capacity} {t.ppl}</span>
+                                  </div>
+                                </div>
                               </div>
                             </td>
 
@@ -1839,7 +1895,7 @@ const Dashboard: React.FC<DashboardProps> = ({
 
                               for (let index = 0; index < row1Cells.length;) {
                                 const cell = row1Cells[index];
-                                const { hour, status, booking, isPast, isPending, isNoCheckInStatus, isClosedHour, closureCheck } = cell;
+                                const { hour, status, booking, isPast, isClosedHour, closureCheck } = cell;
 
                                 if (status === 'occupied' && booking) {
                                   let colSpan = 1;
@@ -1851,57 +1907,9 @@ const Dashboard: React.FC<DashboardProps> = ({
                                     colSpan += 1;
                                   }
 
-                                  const leaderboardRank = getBookingLeaderboardRank(booking);
-                                  const honor = getLeaderboardHonorInfo(leaderboardRank, language);
-                                  const displayState = getBookingDisplayState(booking);
-
                                   renderedCells.push(
-                                    <td key={`${hour}-${booking.id}`} colSpan={colSpan} className="p-1.5 relative h-24 border-r border-cyan-50 timeline-grid-slot">
-                                      <div className={`w-full h-full rounded-md flex flex-col justify-start py-1 text-left gap-0.5 border px-1.5 font-semibold overflow-hidden relative ${
-                                        getBookingDepartmentClass(booking.department, { context: 'timeline' })
-                                      } ${honor ? honor.frameClass : ''}
-                                          ${isNoCheckInStatus
-                                            ? 'border-rose-400 opacity-90 shadow-[inset_0_0_0_1px_rgba(244,63,94,0.1)]'
-                                            : isPending
-                                              ? 'border-dashed border-slate-400/60 opacity-95'
-                                              : 'border-slate-300/40'
-                                          }
-                                          hover:scale-[1.02] hover:shadow-md cursor-pointer transition-all duration-200
-                                      `}
-                                        title={`[${getBookingDisplayLabel(booking)}] ${translateText(booking.title, language)} (${booking.organizer} - ${formatDepartment(booking.department) || '-'}) [${formatTimeRange(booking.startTime, booking.endTime, language)}]`}
-                                      >
-                                        <div className="flex items-center justify-between gap-1 w-full">
-                                          <span className={`self-start text-[8px] px-1.5 py-0.5 rounded font-bold border max-w-[70%] truncate ${getBookingStatusBadgeClass(getBookingDisplayState(booking), booking.department, 'timeline')}`}>
-                                            {getBookingDisplayLabel(booking)}
-                                          </span>
-                                          {getAssignedMascot(booking) && (
-                                            <AssignedMascot mascotId={getAssignedMascot(booking)!} isUsed={displayState === 'used'} language={language} />
-                                          )}
-                                        </div>
-                                        <div className="truncate text-[9.5px] text-slate-800 font-bold w-full bg-white/70 px-1.5 py-0.5 rounded border border-white/80 flex items-center">
-                                          <span className="text-[7.5px] text-slate-500/70 mr-1 shrink-0 uppercase font-black">{uiText(language, 'Booker:', 'ผู้จอง:', "予約者：", "預約人：", "预订人：")}</span>
-                                          <span className="truncate flex items-center gap-0.5">
-                                            {honor && <span className="text-[9px]" title={`${honor.shortTitle} #${leaderboardRank}`}>{honor.icon}</span>}
-                                            <span className="truncate">{isNoCheckInStatus ? (uiText(language, 'No Check-in', 'ไม่มา Check-in', "未チェックイン", "未簽到", "未签到")) : booking.organizer}</span>
-                                          </span>
-                                        </div>
-                                        <div className="truncate text-[9px] text-slate-600 font-semibold w-full bg-white/50 px-1.5 py-0.5 rounded border border-white/60 flex items-center">
-                                          <span className="text-[7.5px] text-slate-500/70 mr-1 shrink-0 uppercase font-black">{uiText(language, 'Dept:', 'แผนก:', "部署：", "部門：", "部门：")}</span>
-                                          <span className="truncate">{formatDepartment(booking.department) || '-'}</span>
-                                        </div>
-                                        {booking.deskNumber && booking.deskNumber !== '-' && (
-                                          <div className="truncate text-[9px] text-slate-600 font-semibold w-full bg-white/50 px-1.5 py-0.5 rounded border border-white/60 flex items-center">
-                                            <span className="text-[7.5px] text-slate-500/70 mr-1 shrink-0 uppercase font-black">{uiText(language, 'Tel:', 'ติดต่อ:', "内線：", "分機：", "分机：")}</span>
-                                            <span className="truncate">{booking.deskNumber}</span>
-                                          </div>
-                                        )}
-                                        <div className="timeline-grid-purpose text-[9.5px] text-slate-700 font-bold bg-white/75 px-1.5 py-0.5 rounded border border-white/90 flex items-start w-full" title={translateText(booking.title, language) || '-'}>
-                                          <span className="text-[7.5px] text-slate-500/70 mr-1 shrink-0 uppercase font-black mt-[1.5px]">{uiText(language, 'Purpose:', 'จุดประสงค์:', "目的：", "用途：", "用途：")}</span>
-                                          <span className="timeline-grid-purpose-track inline truncate font-black">
-                                            {translateText(booking.title, language) || '-'}
-                                          </span>
-                                        </div>
-                                      </div>
+                                    <td key={`${hour}-${booking.id}`} colSpan={colSpan} className="relative border-r border-cyan-50 timeline-grid-slot">
+                                      {renderBookingCard(booking)}
                                     </td>
                                   );
                                   index += colSpan;
@@ -1916,15 +1924,19 @@ const Dashboard: React.FC<DashboardProps> = ({
                                   language
                                 );
                                 renderedCells.push(
-                                  <td key={hour} className="p-1.5 relative h-24 border-r border-cyan-50 timeline-grid-slot">
+                                  <td key={hour} className="relative border-r border-cyan-50 timeline-grid-slot">
                                     <button
                                       type="button"
+                                      data-timeline-slot={hour}
                                       disabled={!isSelectable || isSubmitting}
                                       aria-label={`${room.name}, ${slotTime}`}
                                       aria-pressed={isSelectable ? isSelected : undefined}
                                       onPointerDown={isSelectable && !isSubmitting ? event => timelineDrag.beginDrag(event, room.id, hour) : undefined}
-                                      onClick={() => toggleTimelineSlot(room.id, hour)}
-                                      className={`w-full h-full select-none rounded-md flex items-center justify-center text-[11px] transition-all border px-2.5 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2
+                                      onClick={event => {
+                                        toggleTimelineSlot(room.id, hour);
+                                        timelineDrag.scrollToClickedSlot(isSelected ? null : event.currentTarget);
+                                      }}
+                                      className={`w-full select-none rounded-md flex items-center justify-center text-xs transition-all border px-2.5 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2
                                         ${isClosedHour
                                         ? 'bg-slate-100 border-slate-300 text-slate-700 font-semibold'
                                         : isPast
@@ -1942,20 +1954,20 @@ const Dashboard: React.FC<DashboardProps> = ({
                                       }
                                     >
                                       {isClosedHour ? (
-                                        <span className="block w-full truncate text-center text-[9px] font-bold text-slate-700">
+                                        <span className="block w-full truncate text-center text-[11px] font-bold text-slate-700">
                                           {temporarilyDisabledLabel}
                                         </span>
                                       ) : isPast ? (
-                                        <span className="block w-full truncate text-center text-[9px] font-bold text-slate-400">
+                                        <span className="block w-full truncate text-center text-[11px] font-bold text-slate-400">
                                           {uiText(language, 'Passed', 'หมดเวลา', "終了", "已過期", "已过期")}
                                         </span>
                                       ) : isSelected ? (
-                                        <span className="flex items-center gap-1 text-[11px]">
+                                        <span className="flex items-center gap-1.5 text-xs">
                                           <Check className="w-3 h-3" aria-hidden="true" />
                                           {t.timelineSlotSelected}
                                         </span>
                                       ) : (
-                                        <span className="text-[11px] text-emerald-600/70">{uiText(language, 'Available', 'ว่าง', "空き", "可預約", "可预订")}</span>
+                                        <span className="text-xs text-emerald-600/70">{uiText(language, 'Available', 'ว่าง', "空き", "可預約", "可预订")}</span>
                                       )}
                                     </button>
                                   </td>
@@ -1981,31 +1993,45 @@ const Dashboard: React.FC<DashboardProps> = ({
                     </header>
                     <div className="timeline-booking-body min-h-0">
                       {displayedTimelinePanelDetails && (
-                        <section aria-label={t.bookingSummary} className="border-b border-slate-100 bg-slate-50 px-5 py-4">
-                          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm text-slate-900">
-                            <div className="col-span-2">
-                              <dt className="text-xs font-semibold text-slate-600">{t.room}</dt>
-                              <dd className="mt-0.5 break-words text-lg font-bold leading-snug">{displayedTimelinePanelDetails.roomName}</dd>
+                        <section aria-label={t.bookingSummary} className="border-b border-slate-100 bg-slate-50 px-4 py-3">
+                          <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 text-sm text-slate-900">
+                            <div>
+                              <dt className="text-[11px] font-semibold text-slate-600">{t.room}</dt>
+                              <dd className="mt-0.5 break-words font-bold leading-snug">{displayedTimelinePanelDetails.roomName}</dd>
                             </div>
-                            <div className="col-span-2">
-                              <dt className="text-xs font-semibold text-slate-600">{t.date}</dt>
-                              <dd className="mt-0.5 font-semibold">
+                            <div className="text-right">
+                              <dt className="text-[11px] font-semibold text-slate-600">{t.date}</dt>
+                              <dd className="mt-0.5 whitespace-nowrap font-semibold leading-snug tabular-nums">
                                 {formatDate(new Date(`${displayedTimelinePanelDetails.selection.date}T00:00:00`), language)}
                               </dd>
                             </div>
-                            <div>
-                              <dt className="text-xs font-semibold text-slate-600">{t.timeSlot}</dt>
-                              <dd className="mt-0.5 font-semibold tabular-nums">
-                                {formatSelectedRanges(displayedTimelinePanelDetails.selection.hours).map(range => <span key={range} className="block">{range}</span>)}
-                              </dd>
-                            </div>
-                            <div>
-                              <dt className="text-xs font-semibold text-slate-600">{t.bookingDuration}</dt>
-                              <dd className="mt-0.5 font-semibold tabular-nums">
-                                {new Intl.NumberFormat(language, { style: 'unit', unit: 'hour', unitDisplay: 'long' }).format(displayedTimelinePanelDetails.selection.hours.length)}
-                              </dd>
-                            </div>
                           </dl>
+                          <table className="mt-2 w-full border-t border-slate-200 text-xs tabular-nums text-slate-900">
+                            <thead className="text-[11px] text-slate-600">
+                              <tr>
+                                <th scope="col" className="pb-1 pr-3 pt-2 text-left font-semibold">{t.timeSlot}</th>
+                                <th scope="col" className="pb-1 pt-2 text-right font-semibold">{t.bookingDuration}</th>
+                              </tr>
+                            </thead>
+                            <tbody className="font-semibold">
+                              {timelineSummaryRanges.map(({ startHour, endHour }) => (
+                                <tr key={startHour}>
+                                  <td className="py-0.5 pr-3">{formatSelectedRange(startHour, endHour)}</td>
+                                  <td className="whitespace-nowrap py-0.5 text-right">{formatBookingDuration(endHour - startHour)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                            {timelineSummaryRanges.length > 1 && (
+                              <tfoot className="border-t border-slate-200 font-bold">
+                                <tr>
+                                  <th scope="row" className="pr-3 pt-1.5 text-left">{t.totalBookingDuration}</th>
+                                  <td className="whitespace-nowrap pt-1.5 text-right">
+                                    {formatBookingDuration(timelineSummaryRanges.reduce((total, { startHour, endHour }) => total + endHour - startHour, 0))}
+                                  </td>
+                                </tr>
+                              </tfoot>
+                            )}
+                          </table>
                           <p role="status" className="mt-2 text-xs font-semibold text-rose-700 empty:hidden">
                             {timelineRoom && !dragPreview && !isTimelineSelectionAvailable && t.timelineSelectionUnavailable}
                           </p>
@@ -2137,7 +2163,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                               {booking?.organizer || '-'}
                             </span>
                             {booking && (
-                              <span className={`text-[8.5px] px-1.5 py-0.5 rounded font-bold border shrink-0 ${getBookingStatusBadgeClass(getBookingDisplayState(booking), booking.department)}`}>
+                              <span className={`text-[8.5px] px-1.5 py-0.5 rounded font-bold border shrink-0 ${getBookingStatusBadgeClass(getBookingDisplayState(booking))}`}>
                                 {getBookingDisplayLabel(booking)}
                               </span>
                             )}
@@ -2328,7 +2354,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                               {getAssignedMascot(b) && (
                                 <AssignedMascot mascotId={getAssignedMascot(b)!} isUsed={displayState === 'used'} language={language} />
                               )}
-                              <span className={`text-[10px] px-2.5 py-1 rounded-full font-bold border shadow-xs ${getBookingStatusBadgeClass(displayState, b.department)}`}>
+                              <span className={`text-[10px] px-2.5 py-1 rounded-full font-bold border shadow-xs ${getBookingStatusBadgeClass(displayState)}`}>
                                 {getBookingDisplayLabel(b)}
                               </span>
                             </div>
@@ -2360,7 +2386,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white/70 text-slate-400 ring-1 ring-slate-200/60">
                                   <FileText className="h-3.5 w-3.5 opacity-50" />
                                 </span>
-                                <span className="truncate text-[13px] font-bold text-slate-700" title={translateText(b.title, language) || '-'}>{translateText(b.title, language) || '-'}</span>
+                                <span className="truncate text-[13px] font-bold text-slate-700" title={b.title || '-'}>{b.title || '-'}</span>
                               </div>
                             </div>
                           </div>

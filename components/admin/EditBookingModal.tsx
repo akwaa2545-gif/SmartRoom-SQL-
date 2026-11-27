@@ -210,7 +210,7 @@ export const EditBookingModal: React.FC<EditBookingModalProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1">{t.deskPhone}</label>
+                <label className="block text-sm font-semibold text-slate-700 mb-1">{t.deskNumber}</label>
                 <input
                   type="text"
                   value={deskNumber}

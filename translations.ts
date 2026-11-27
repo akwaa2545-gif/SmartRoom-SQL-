@@ -202,6 +202,13 @@ export const formatDepartment = (department?: string | null): string => {
   return DEPARTMENT_DISPLAY_CODES[cleanDepartment.toLowerCase()] || cleanDepartment.toUpperCase();
 };
 
+export const formatDepartmentName = (department: string): string => {
+  const name = department.trim().replace(/\s+/g, ' ');
+  const code = name.toLowerCase() === 'technology' ? 'TECHNOLOGY' : formatDepartment(name);
+  const names: Readonly<Record<string, string>> = en.departmentNames;
+  return names[code] || name;
+};
+
 export const getDepartmentSelectOptions = (departments: string[]) => {
   const options = new Map<string, string>();
 

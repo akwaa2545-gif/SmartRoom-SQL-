@@ -756,9 +756,9 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     setNewUserFormErrors(prev => ({
       password: prev.password ? t.adminPasswordRequirement : '',
       employeeId: prev.employeeId ? t.employeeIdSevenDigits : '',
-      phone: prev.phone ? t.deskPhoneFourDigits : ''
+      phone: prev.phone ? t.deskNumberFourDigits : ''
     }));
-  }, [language, t.adminPasswordRequirement, t.employeeIdSevenDigits, t.deskPhoneFourDigits]);
+  }, [language, t.adminPasswordRequirement, t.employeeIdSevenDigits, t.deskNumberFourDigits]);
 
   // Room Form State
   const [roomForm, setRoomForm] = useState<Partial<Room>>({
@@ -836,7 +836,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       : t.employeeIdSevenDigits;
     const phoneError = /^\d{4}$/.test(phone)
       ? ''
-      : t.deskPhoneFourDigits;
+      : t.deskNumberFourDigits;
 
     if (passwordError || employeeIdError || phoneError) {
       setNewUserFormErrors({ password: passwordError, employeeId: employeeIdError, phone: phoneError });
@@ -1549,7 +1549,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     const rows = bookingHistory.map(booking => [
       booking.id,
       getRoomName(booking.roomId),
-      translateText(booking.title, language),
+      booking.title,
       booking.organizer,
       booking.employeeId,
       formatDepartment(booking.department),
@@ -2267,7 +2267,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
 
     const booking = forceEmailBookingOptions.find(item => item.id === forceEmailBookingId);
     const bookingLabel = booking
-      ? `${translateText(booking.title, language)} (${booking.email || '-'})`
+      ? `${booking.title} (${booking.email || '-'})`
       : forceEmailBookingId;
 
     setConfirmModal({
@@ -2804,7 +2804,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                               <span className="text-slate-400">-</span>
                             )}
                           </td>
-                          <td className="px-6 py-4 font-semibold text-slate-800">{translateText(booking.title, language)}</td>
+                          <td className="px-6 py-4 font-semibold text-slate-800">{booking.title}</td>
                           <td className="px-6 py-4 text-slate-500">
                             <div className="flex flex-col space-y-1">
                               <div className="flex items-center">
@@ -2822,7 +2822,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                               {booking.deskNumber && (
                                 <div className="flex items-center text-xs text-slate-400">
                                   <span className="font-bold text-[10px] bg-slate-100 text-slate-600 px-1 py-0.2 rounded mr-1.5 shrink-0">
-                                    {t.deskShort}
+                                    {t.deskNumber}
                                   </span>
                                   {booking.deskNumber}
                                 </div>
@@ -3056,7 +3056,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                     <th className="w-[170px] px-5 py-3">{t.organizerName}</th>
                     <th className="w-[135px] px-5 py-3">{t.employeeId}</th>
                     <th className="w-[110px] px-5 py-3">{t.department}</th>
-                    <th className="w-[100px] px-5 py-3">{t.deskShort}</th>
+                    <th className="w-[100px] px-5 py-3">{t.deskNumber}</th>
                     <th className="w-[150px] px-5 py-3">{t.status}</th>
                     <th className="sticky right-0 z-20 w-[110px] bg-slate-50/95 pl-2 pr-4 py-3 text-right backdrop-blur">{t.actionsCol}</th>
                   </tr>
@@ -3075,7 +3075,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                           <span className="inline-flex max-w-full items-center truncate rounded-md border border-brand-100 bg-brand-50 px-2.5 py-1 text-xs font-bold text-brand-700" title={getRoomName(booking.roomId)}>{getRoomName(booking.roomId)}</span>
                         </td>
                         <td className="px-5 py-4 align-top">
-                          <div className="truncate font-bold text-slate-800" title={translateText(booking.title, language)}>{translateText(booking.title, language)}</div>
+                          <div className="truncate font-bold text-slate-800" title={booking.title}>{booking.title}</div>
                           <div className="mt-1 truncate font-mono text-[11px] text-slate-400" title={booking.id}>{booking.id}</div>
                         </td>
                         <td className="px-5 py-4 align-top">
@@ -3498,7 +3498,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                             <div className="space-y-1">
                               {relatedBooking && (
                                 <div className="text-xs text-slate-600">
-                                  <span className="font-bold text-slate-500">{t.bookingLabel}:</span> {translateText(relatedBooking, language)}
+                                  <span className="font-bold text-slate-500">{t.bookingLabel}:</span> {relatedBooking}
                                 </div>
                               )}
                               {relatedRoom && (
@@ -3640,7 +3640,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                                 {mailboxEmail}
                               </span>
                               {getInternalTestMailboxRoleLine(user) && (
-                                <span className="block truncate text-[11px] font-bold uppercase tracking-wide text-amber-800">
+                                <span className="block truncate text-[11px] font-bold tracking-wide text-amber-800">
                                   {getInternalTestMailboxRoleLine(user)}
                                 </span>
                               )}
@@ -3662,7 +3662,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                       <span className="block truncate text-sm font-black text-emerald-950">{uiText(language, 'Selected:', 'Selected:', '選択済み：', '已選取：', '已选择：')} {selectedMascotMailbox.displayName || mascotEmail}</span>
                       <span className="block truncate text-xs font-semibold text-emerald-800">{mascotEmail}</span>
                       {getInternalTestMailboxRoleLine(selectedMascotMailbox) && (
-                        <span className="block truncate text-[11px] font-bold uppercase tracking-wide text-emerald-700">{getInternalTestMailboxRoleLine(selectedMascotMailbox)}</span>
+                        <span className="block truncate text-[11px] font-bold tracking-wide text-emerald-700">{getInternalTestMailboxRoleLine(selectedMascotMailbox)}</span>
                       )}
                     </span>
                     <button type="button" onClick={() => { setSelectedMascotMailbox(null); setMascotEmail(''); }} className="rounded-lg p-1 text-emerald-700 hover:bg-emerald-100" title={uiText(language, 'Clear selected mailbox', 'Clear selected mailbox', 'メールボックスの選択を解除', '清除選取的信箱', '清除选中的邮箱')} aria-label={uiText(language, 'Clear selected mailbox', 'Clear selected mailbox', 'メールボックスの選択を解除', '清除選取的信箱', '清除选中的邮箱')}>
@@ -4021,7 +4021,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                                 {mailboxEmail}
                               </span>
                               {getInternalTestMailboxRoleLine(user) && (
-                                <span className="block truncate text-[11px] font-bold uppercase tracking-wide text-indigo-800">
+                                <span className="block truncate text-[11px] font-bold tracking-wide text-indigo-800">
                                   {getInternalTestMailboxRoleLine(user)}
                                 </span>
                               )}
@@ -4072,7 +4072,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                   ) : (
                     forceEmailBookingOptions.map((booking) => (
                       <option key={booking.id} value={booking.id}>
-                        {`${formatDate(booking.startTime, language, { weekday: undefined, month: 'short', day: 'numeric', year: 'numeric' })} | ${formatTimeRange(booking.startTime, booking.endTime, language)} | ${getRoomName(booking.roomId)} | ${isPortableMailApiEnabled() ? translateText(booking.title, language) : `${booking.email || '-'} | ${translateText(booking.title, language)}`}`}
+                        {`${formatDate(booking.startTime, language, { weekday: undefined, month: 'short', day: 'numeric', year: 'numeric' })} | ${formatTimeRange(booking.startTime, booking.endTime, language)} | ${getRoomName(booking.roomId)} | ${isPortableMailApiEnabled() ? booking.title : `${booking.email || '-'} | ${booking.title}`}`}
                       </option>
                     ))
                   )}
@@ -4135,7 +4135,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                     ) : (
                       sortedInternalBookingOptions.map((booking) => (
                         <option key={booking.id} value={booking.id}>
-                          {`${formatDate(booking.startTime, language, { weekday: undefined, month: 'short', day: 'numeric', year: 'numeric' })} | ${formatTimeRange(booking.startTime, booking.endTime, language)} | ${getRoomName(booking.roomId)} | ${translateText(booking.title, language)}`}
+                          {`${formatDate(booking.startTime, language, { weekday: undefined, month: 'short', day: 'numeric', year: 'numeric' })} | ${formatTimeRange(booking.startTime, booking.endTime, language)} | ${getRoomName(booking.roomId)} | ${booking.title}`}
                         </option>
                       ))
                     )}
@@ -4792,7 +4792,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-1">
-                    {t.deskPhone} <span className="text-rose-500">*</span>
+                    {t.deskNumber} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     required
@@ -4815,7 +4815,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                       ? 'border-rose-300 focus:ring-rose-500'
                       : 'border-slate-300 focus:ring-brand-500'
                       }`}
-                    placeholder={t.deskPhonePlaceholder}
+                    placeholder={t.deskNumberPlaceholder}
                   />
                   {newUserFormErrors.phone && (
                     <p id="new-admin-phone-error" className="mt-1 text-xs font-semibold text-rose-600">

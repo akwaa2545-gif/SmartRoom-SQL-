@@ -336,7 +336,7 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
                                                 : isSelected
                                                     ? (uiText(language, 'Click again to deselect', 'คลิกซ้ำเพื่อยกเลิกการเลือก', 'もう一度クリックすると選択を解除します', '再次點選可取消選取', '再次点击可取消选择'))
                                                     : booking
-                                                        ? `${uiText(language, 'Booked:', 'จองแล้ว:', '予約済み：', '已預約：', '已预订：')} ${translateText(booking.title, language)} (${booking.organizer} - ${formatDepartment(booking.department) || '-'})`
+                                                        ? `${uiText(language, 'Booked:', 'จองแล้ว:', '予約済み：', '已預約：', '已预订：')} ${booking.title} (${booking.organizer} - ${formatDepartment(booking.department) || '-'})`
                                                         : (uiText(language, 'Click to select this slot', 'คลิกเพื่อเลือกจับจองช่วงเวลานี้', 'この時間帯をクリックして選択', '點選以選取此時段', '点击选择此时段'))
                                         }
                                     >
@@ -349,12 +349,12 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
                                             </span>
                                         ) : isSelected ? (
                                             <span className="text-white font-bold truncate">
-                                                {booking ? translateText(booking.title, language) : (uiText(language, 'Selected', 'เลือกแล้ว', '選択済み', '已選取', '已选择'))}
+                                                {booking ? booking.title : (uiText(language, 'Selected', 'เลือกแล้ว', '選択済み', '已選取', '已选择'))}
                                             </span>
                                         ) : booking ? (
                                             <span className="font-bold truncate flex items-center text-inherit">
                                                 <span className={`w-1.5 h-1.5 rounded-full ${getBookingDepartmentDotClass(booking.department)} mr-1.5 flex-shrink-0`}></span>
-                                                {translateText(booking.title, language)} ({booking.organizer})
+                                                {booking.title} ({booking.organizer})
                                             </span>
                                         ) : (
                                             <span className="opacity-0 group-hover:opacity-100 transition-opacity font-semibold text-orange-500">{t.select}</span>

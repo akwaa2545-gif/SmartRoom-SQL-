@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
+import { readVisibleTimeSlotEdges, scrollToSelectedTimelineSlot, TIMELINE_SCROLL_EDGE_PX } from './timelineScroll';
 
 interface TimelineRange {
   roomId: string;
@@ -14,41 +15,31 @@ interface DragSession {
   startY: number;
   x: number;
   active: boolean;
-  pressedAt: number;
   lastFrame: number;
 }
 
 interface TimelineDragOptions {
   scrollRef: RefObject<HTMLDivElement | null>;
+  panelOpen: boolean;
   context: string;
   getRange: (roomId: string, anchorHour: number, targetHour: number) => number[];
   onCommit: (range: TimelineRange) => void;
 }
 
-const AUTO_SCROLL_EDGE_PX = 50;
-const AUTO_SCROLL_HOLD_MS = 180;
-
-function readTimelineEdges(grid: HTMLDivElement) {
-  const left = grid.getBoundingClientRect().left + grid.clientLeft;
-  return { left, right: left + grid.clientWidth };
-}
-
 function readTimelineHour(grid: HTMLDivElement, x: number, fallback: number) {
-  const { left, right } = readTimelineEdges(grid);
-  // The sticky room column obscures the hours behind it but does not move the scroll edge.
-  const roomHeader = grid.querySelector('thead th');
-  const firstVisibleHourX = Math.max(left, roomHeader?.getBoundingClientRect().right ?? left);
-  if (right <= firstVisibleHourX) return fallback;
-  const cursor = Math.max(firstVisibleHourX, Math.min(right - 1, x));
+  const { left, right } = readVisibleTimeSlotEdges(grid);
+  if (right <= left) return fallback;
+  const cursor = Math.max(left, Math.min(right - 1, x));
   const columns = Array.from(grid.querySelectorAll<HTMLTableCellElement>('thead th[data-timeline-hour]'));
   const column = columns.find(header => header.getBoundingClientRect().right > cursor) ?? columns.at(-1);
   return column ? Number(column.dataset.timelineHour) : fallback;
 }
 
-export function useTimelineDragSelection({ scrollRef, context, getRange, onCommit }: TimelineDragOptions) {
+export function useTimelineDragSelection({ scrollRef, panelOpen, context, getRange, onCommit }: TimelineDragOptions) {
   const [preview, setPreview] = useState<TimelineRange | null>(null);
   const drag = useRef<DragSession | null>(null);
   const frame = useRef<number | null>(null);
+  const cancelClickScroll = useRef<(() => void) | null>(null);
   const suppressClick = useRef(false);
   const currentCallbacks = useRef({ getRange, onCommit });
 
@@ -80,6 +71,8 @@ export function useTimelineDragSelection({ scrollRef, context, getRange, onCommi
       window.removeEventListener('blur', cancelDrag);
       if (drag.current) suppressClick.current = true;
       stopDrag();
+      cancelClickScroll.current?.();
+      cancelClickScroll.current = null;
     };
   }, [context, cancelDrag, stopDrag]);
 
@@ -97,41 +90,38 @@ export function useTimelineDragSelection({ scrollRef, context, getRange, onCommi
   const scrollFrame = (time: number) => {
     const session = drag.current;
     const grid = scrollRef.current;
-    if (!session || !grid) return;
+    if (!session?.active || !grid) return;
 
-    const { left, right } = readTimelineEdges(grid);
+    const { left, right } = readVisibleTimeSlotEdges(grid);
     const distanceToLeft = session.x - left;
     const distanceToRight = right - session.x;
     const distance = Math.min(distanceToLeft, distanceToRight);
     const direction = distanceToLeft <= distanceToRight ? -1 : 1;
     const maxScrollLeft = grid.scrollWidth - grid.clientWidth;
-    const canScroll = right > left && distance <= AUTO_SCROLL_EDGE_PX &&
+    const canScroll = right > left && distance <= TIMELINE_SCROLL_EDGE_PX &&
       (direction < 0 ? grid.scrollLeft > 0 : grid.scrollLeft < maxScrollLeft);
     const elapsed = Math.min(time - session.lastFrame, 32);
-    if (!session.active && canScroll && time - session.pressedAt >= AUTO_SCROLL_HOLD_MS) {
-      session.active = true;
-    }
-    if (session.active && canScroll && elapsed > 0) {
-      const pressure = 1 - Math.max(0, distance) / AUTO_SCROLL_EDGE_PX;
+    if (canScroll && elapsed > 0) {
+      const pressure = 1 - Math.max(0, distance) / TIMELINE_SCROLL_EDGE_PX;
       // Start with a whole-pixel step so a stationary pointer at the threshold keeps scrolling.
       const step = Math.max(1, Math.round(elapsed * (0.18 + pressure * 0.62)));
       const left = Math.max(0, Math.min(maxScrollLeft, grid.scrollLeft + direction * step));
       grid.scrollTo({ left, behavior: 'instant' });
     }
     session.lastFrame = time;
-    if (session.active) updatePreview(rangeAtPointer(grid, session));
+    updatePreview(rangeAtPointer(grid, session));
     frame.current = requestAnimationFrame(scrollFrame);
   };
 
   const beginDrag = (event: PointerEvent<HTMLButtonElement>, roomId: string, anchorHour: number) => {
     if (drag.current || !event.isPrimary || event.button !== 0) return;
+    cancelClickScroll.current?.();
+    cancelClickScroll.current = null;
     suppressClick.current = false;
     if (event.pointerType === 'touch') return;
     const button: HTMLButtonElement = event.currentTarget;
     button.setPointerCapture(event.pointerId);
-    const pressedAt = performance.now();
-    drag.current = { pointerId: event.pointerId, button, roomId, anchorHour, startX: event.clientX, startY: event.clientY, x: event.clientX, active: false, pressedAt, lastFrame: pressedAt };
-    frame.current = requestAnimationFrame(scrollFrame);
+    drag.current = { pointerId: event.pointerId, button, roomId, anchorHour, startX: event.clientX, startY: event.clientY, x: event.clientX, active: false, lastFrame: 0 };
   };
 
   const moveDrag = (event: PointerEvent<HTMLDivElement>) => {
@@ -139,10 +129,13 @@ export function useTimelineDragSelection({ scrollRef, context, getRange, onCommi
     const grid = scrollRef.current;
     if (!session || session.pointerId !== event.pointerId || !grid) return;
     session.x = event.clientX;
-    if (!session.active && Math.hypot(session.x - session.startX, event.clientY - session.startY) >= 5) {
+    if (!session.active) {
+      if (Math.hypot(session.x - session.startX, event.clientY - session.startY) < 5) return;
       session.active = true;
+      session.lastFrame = performance.now();
+      frame.current = requestAnimationFrame(scrollFrame);
     }
-    if (session.active) updatePreview(rangeAtPointer(grid, session));
+    updatePreview(rangeAtPointer(grid, session));
   };
 
   const finishDrag = (event: PointerEvent<HTMLDivElement>) => {
@@ -159,7 +152,12 @@ export function useTimelineDragSelection({ scrollRef, context, getRange, onCommi
     suppressClick.current = true;
     stopDrag();
     setPreview(null);
-    if (range.hours.length) currentCallbacks.current.onCommit(range);
+    if (range.hours.length) {
+      currentCallbacks.current.onCommit(range);
+      const endHour = range.hours[0] < session.anchorHour ? range.hours[0] : range.hours.at(-1);
+      const slot = session.button.closest('tr')?.querySelector<HTMLButtonElement>(`[data-timeline-slot="${endHour}"]`);
+      scrollToClickedSlot(slot ?? null);
+    }
   };
 
   const cancelPointerDrag = (event: PointerEvent<HTMLDivElement>) => {
@@ -173,5 +171,11 @@ export function useTimelineDragSelection({ scrollRef, context, getRange, onCommi
     event.stopPropagation();
   };
 
-  return { preview, beginDrag, moveDrag, finishDrag, cancelPointerDrag, handleClickCapture };
+  const scrollToClickedSlot = (slot: HTMLButtonElement | null) => {
+    cancelClickScroll.current?.();
+    const grid = scrollRef.current;
+    cancelClickScroll.current = grid && slot ? scrollToSelectedTimelineSlot(grid, slot, !panelOpen) : null;
+  };
+
+  return { preview, beginDrag, moveDrag, finishDrag, cancelPointerDrag, handleClickCapture, scrollToClickedSlot };
 }
