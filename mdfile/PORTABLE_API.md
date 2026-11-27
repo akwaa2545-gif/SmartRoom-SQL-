@@ -212,3 +212,8 @@ Firestore free quota was exhausted because an older portable API version scanned
 - `firebase deploy --only hosting:tokinsmartroom-495306 --project sutsmartbus-495306` deploys only the frontend.
 - It does not update the host PC API or SQL schema.
 - Do not deploy until the user explicitly requests it.
+
+
+## Planned owner booking management
+
+**Booking Management Link via MS Teams** is the planned way for booking owners to cancel an upcoming booking or release the remaining time once a meeting has started. The link will open booking-specific management for the owner. This work is deferred. The Dashboard has no public cancellation controls, and the current MS Teams workflows are unchanged.
