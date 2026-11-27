@@ -1,10 +1,5 @@
 const { createServer } = require("node:http");
-
-const mailbox = {
-  displayName: "Local Fixture",
-  mail: "fixture@yageo.com",
-  department: "IT",
-};
+const mailboxes = require("./local-mailbox-fixtures.json");
 
 const server = createServer(async (request, response) => {
   if (request.method !== "POST") {
@@ -34,10 +29,11 @@ const server = createServer(async (request, response) => {
     }
     const { query } = JSON.parse(Buffer.concat(chunks).toString());
     const search = typeof query === "string" ? query.trim().toLowerCase() : "";
-    const matches = search && [mailbox.mail, mailbox.displayName.toLowerCase()]
-      .some(value => value.includes(search));
+    const users = search ? mailboxes.filter(mailbox =>
+      [mailbox.mail, mailbox.displayName.toLowerCase()].some(value => value.includes(search)),
+    ) : [];
     response.writeHead(200, { "content-type": "application/json" })
-      .end(JSON.stringify({ users: matches ? [mailbox] : [] }));
+      .end(JSON.stringify({ users }));
   } catch {
     response.writeHead(400).end();
   }

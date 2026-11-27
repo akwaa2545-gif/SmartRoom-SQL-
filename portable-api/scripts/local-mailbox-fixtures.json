@@ -1,0 +1,80 @@
+[
+  {
+    "displayName": "Local Fixture",
+    "mail": "fixture@yageo.com",
+    "department": "IT",
+    "jobTitle": "Systems Analyst"
+  },
+  {
+    "displayName": "Fixture Organizer 01",
+    "mail": "booking-fixture-1@example.test",
+    "department": "IT",
+    "jobTitle": "Platform Engineer"
+  },
+  {
+    "displayName": "Fixture Organizer 02",
+    "mail": "booking-fixture-2@example.test",
+    "department": "QA",
+    "jobTitle": "Quality Assurance Engineer"
+  },
+  {
+    "displayName": "Fixture Organizer 03",
+    "mail": "booking-fixture-3@example.test",
+    "department": "HR",
+    "jobTitle": "Training Coordinator"
+  },
+  {
+    "displayName": "Fixture Organizer 04",
+    "mail": "booking-fixture-4@example.test",
+    "department": "Planning",
+    "jobTitle": "Demand Planner"
+  },
+  {
+    "displayName": "Fixture Organizer 05",
+    "mail": "booking-fixture-5@example.test",
+    "department": "Procurement",
+    "jobTitle": "Procurement Specialist"
+  },
+  {
+    "displayName": "Fixture Organizer 06",
+    "mail": "booking-fixture-6@example.test",
+    "department": "Sustainability",
+    "jobTitle": "Sustainability Analyst"
+  },
+  {
+    "displayName": "Fixture Organizer 07",
+    "mail": "booking-fixture-7@example.test",
+    "department": "Equipment Engineering",
+    "jobTitle": "Equipment Engineer"
+  },
+  {
+    "displayName": "Fixture Organizer 08",
+    "mail": "booking-fixture-8@example.test",
+    "department": "HR",
+    "jobTitle": "HR Business Partner"
+  },
+  {
+    "displayName": "Fixture Organizer 09",
+    "mail": "booking-fixture-9@example.test",
+    "department": "SC",
+    "jobTitle": "Logistics Coordinator"
+  },
+  {
+    "displayName": "Fixture Organizer 10",
+    "mail": "booking-fixture-10@example.test",
+    "department": "IT",
+    "jobTitle": "Systems Administrator"
+  },
+  {
+    "displayName": "Fixture Organizer 11",
+    "mail": "booking-fixture-11@example.test",
+    "department": "QA",
+    "jobTitle": "Quality Auditor"
+  },
+  {
+    "displayName": "Fixture Organizer 12",
+    "mail": "booking-fixture-12@example.test",
+    "department": "HR",
+    "jobTitle": "Workplace Coordinator"
+  }
+]
