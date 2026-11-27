@@ -168,7 +168,7 @@ async function lockBookingRoom(sql, transaction, roomId) {
     .request()
     .input("roomId", sql.NVarChar(128), roomId)
     .query(
-      "SELECT TOP 1 Id FROM dbo.Rooms WITH (UPDLOCK, HOLDLOCK) WHERE Id = @roomId;",
+      "SELECT TOP 1 Id, IsClosed, ClosureStartDate, ClosureEndDate, ClosureStartTime, ClosureEndTime FROM dbo.Rooms WITH (UPDLOCK, HOLDLOCK) WHERE Id = @roomId;",
     );
   if (!room.recordset.length)
     throw new ApiError(
@@ -176,6 +176,24 @@ async function lockBookingRoom(sql, transaction, roomId) {
       "room-not-found",
       "The selected room does not exist.",
     );
+  return room.recordset[0];
+}
+
+async function assertBookingSlotAvailable(sql, transaction, { roomId, startTime, endTime }, excludeId = null) {
+  const overlap = await transaction
+    .request()
+    .input("roomId", sql.NVarChar(128), roomId)
+    .input("startTime", sql.DateTime2, startTime)
+    .input("endTime", sql.DateTime2, endTime)
+    .input("excludeId", sql.NVarChar(128), excludeId)
+    .query(`SELECT TOP 1 Id FROM dbo.Bookings WITH (UPDLOCK, HOLDLOCK)
+      WHERE RoomId = @roomId
+        AND (@excludeId IS NULL OR Id <> @excludeId)
+        AND Status NOT IN (N'REJECTED', N'NO_SHOW')
+        AND NOT (@excludeId IS NULL AND Status = N'CONFIRMED' AND ActualStartTime IS NULL AND DATEADD(minute, 15, StartTime) < SYSUTCDATETIME())
+        AND StartTime < @endTime AND EndTime > @startTime;`);
+  if (overlap.recordset.length)
+    throw new ApiError(409, "booking-conflict", "This room is already booked for the selected time.");
 }
 
 async function writeBooking(sql, transaction, booking, requesterUid) {
@@ -196,22 +214,7 @@ async function writeBooking(sql, transaction, booking, requesterUid) {
     scheduledAt,
     closesAt,
   } = booking;
-  const overlap = await transaction
-    .request()
-    .input("roomId", sql.NVarChar(128), roomId)
-    .input("startTime", sql.DateTime2, startTime)
-    .input("endTime", sql.DateTime2, endTime)
-    .query(`SELECT TOP 1 Id FROM dbo.Bookings WITH (UPDLOCK, HOLDLOCK)
-      WHERE RoomId = @roomId
-        AND Status NOT IN (N'REJECTED', N'NO_SHOW')
-        AND NOT (Status = N'CONFIRMED' AND ActualStartTime IS NULL AND DATEADD(minute, 15, StartTime) < SYSUTCDATETIME())
-        AND StartTime < @endTime AND EndTime > @startTime;`);
-  if (overlap.recordset.length)
-    throw new ApiError(
-      409,
-      "booking-conflict",
-      "This room is already booked for the selected time.",
-    );
+  await assertBookingSlotAvailable(sql, transaction, booking);
   await transaction
     .request()
     .input("id", sql.NVarChar(128), id)
@@ -275,4 +278,4 @@ function createSqlBookingService({ sql, pool, yageoDomain }) {
   };
 }
 
-module.exports = { createSqlBookingService };
+module.exports = { createSqlBookingService, lockBookingRoom, assertBookingSlotAvailable };

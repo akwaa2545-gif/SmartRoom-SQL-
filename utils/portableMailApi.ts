@@ -337,9 +337,13 @@ export const getPortableAdminMascotAssignments = () => requestPortableAdmin<{ as
 export const runPortableAdminTool = async <T>(tool: string, payload: Record<string, unknown>) => {
   if (!adminSessionToken) throw new Error('Please sign in to Admin again.');
   const response = await fetchFromApi('/api/admin/tools', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${adminSessionToken}` }, body: JSON.stringify({ tool, payload }) });
-  const result = await response.json().catch(() => ({})) as { success?: boolean; data?: T; error?: { message?: string } };
+  const result = await response.json().catch(() => ({})) as { success?: boolean; data?: T; error?: { message?: string; code?: string } };
   if (response.status === 401) logoutPortableAdmin();
-  if (!response.ok || !result.success) throw new Error(result.error?.message || 'Admin tool request failed.');
+  if (!response.ok || !result.success) {
+    throw Object.assign(new Error(result.error?.message || 'Admin tool request failed.'), {
+      code: result.error?.code,
+    });
+  }
   return result.data as T;
 };
 export const getPortableAdminEmailHistory = async () => {

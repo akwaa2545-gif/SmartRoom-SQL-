@@ -11,6 +11,7 @@ const sql = require("mssql");
 const { getConfig } = require("./config");
 const { createHealthResponse } = require("./health");
 const { createSqlBookingService } = require("./booking-creation");
+const { createSqlAdminBookingService } = require("./admin-booking");
 const {
   currentBangkokMonth,
   leaderboardEntries,
@@ -60,6 +61,9 @@ const {
   createSingle: createSqlBooking,
   createBatch: createSqlBookingBatch,
 } = createSqlBookingService({ sql, pool, yageoDomain: config.yageoDomain });
+const mutateSqlAdminBooking = createSqlAdminBookingService({
+  sql, pool, yageoDomain: config.yageoDomain, lockBooking: acquireBookingTransactionLock,
+});
 const requestTimes = new Map();
 const adminLoginTimes = new Map();
 const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
@@ -2926,6 +2930,13 @@ async function runAdminTool(session, input) {
         "Only super admins can run this administrative action.",
       );
   };
+  if (tool === "edit_booking" || tool === "approve_booking" || tool === "reject_booking") {
+    if (!["SUPER_ADMIN", "APPROVER"].includes(session.role))
+      throw new ApiError(403, "admin-role-required", "Only administrators and approvers can manage bookings.");
+    const operation = tool.split("_")[0];
+    const record = await mutateSqlAdminBooking(operation, payload);
+    return { booking: sqlBookingAvailabilityForClient(record) };
+  }
   if (tool === "send_test_email") {
     requireSuperAdmin();
     return sendAdminTestEmail(payload.email);

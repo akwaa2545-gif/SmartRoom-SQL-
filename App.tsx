@@ -94,6 +94,7 @@ import {
   lookupPortableMailbox,
   requestPortableLocalNetworkAccess,
   runPortableAdminTool,
+  type PortableBooking,
   sendPortableBookingVerificationEmail,
 } from "./utils/portableMailApi";
 import {
@@ -144,6 +145,7 @@ const isBookingConflictError = (error: unknown) => {
   if (error instanceof Error && error.message === "booking-conflict")
     return true;
   const callableError = error as { code?: unknown; message?: unknown };
+  if (callableError?.code === "booking-conflict") return true;
   return (
     typeof callableError.code === "string" &&
     callableError.code.endsWith("/already-exists") &&
@@ -151,6 +153,22 @@ const isBookingConflictError = (error: unknown) => {
     callableError.message.includes("already booked")
   );
 };
+
+const parsePortableBooking = (booking: PortableBooking) => ({
+  ...booking,
+  startTime: new Date(booking.startTime),
+  endTime: new Date(booking.endTime),
+  createdAt: booking.createdAt ? new Date(booking.createdAt) : undefined,
+  actualStartTime: booking.actualStartTime ? new Date(booking.actualStartTime) : undefined,
+  actualEndTime: booking.actualEndTime ? new Date(booking.actualEndTime) : undefined,
+  verifiedAt: booking.verifiedAt ? new Date(booking.verifiedAt) : undefined,
+  verificationEmailScheduledAt: booking.verificationEmailScheduledAt ? new Date(booking.verificationEmailScheduledAt) : undefined,
+  verificationWindowOpenedAt: booking.verificationWindowOpenedAt ? new Date(booking.verificationWindowOpenedAt) : undefined,
+  verificationWindowClosedAt: booking.verificationWindowClosedAt ? new Date(booking.verificationWindowClosedAt) : undefined,
+  verificationEmailNextRetryAt: booking.verificationEmailNextRetryAt ? new Date(booking.verificationEmailNextRetryAt) : undefined,
+  verificationEmailLastAttemptAt: booking.verificationEmailLastAttemptAt ? new Date(booking.verificationEmailLastAttemptAt) : undefined,
+  verificationEmailFailedAt: booking.verificationEmailFailedAt ? new Date(booking.verificationEmailFailedAt) : undefined,
+}) as Booking;
 
 const isAdminRoutePath = (path?: string) => {
   const routePath =
@@ -428,6 +446,7 @@ const SmartRoomApplication: React.FC = () => {
   const expiredClosureCleanupKeysRef = useRef<Set<string>>(new Set());
   const noShowRequestIdsRef = useRef<Set<string>>(new Set());
   const bookingsRef = useRef<Booking[]>([]);
+  const portableAdminMutationVersion = useRef(0);
   useEffect(() => {
     bookingsRef.current = bookings;
   }, [bookings]);
@@ -886,55 +905,16 @@ const SmartRoomApplication: React.FC = () => {
         if (inFlight) return;
         inFlight = true;
         try {
+          const version = portableAdminMutationVersion.current;
           const { bookings: sqlBookings } = await getPortableBookings(controller.signal);
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || version !== portableAdminMutationVersion.current) return;
           const loadedBookings = sqlBookings
             .filter(
               (booking) =>
                 !deletedBookingIdsRef.current.has(booking.id) &&
                 booking.status !== BookingStatus.NO_SHOW,
             )
-            .map(
-              (booking) =>
-                ({
-                  ...booking,
-                  startTime: new Date(booking.startTime),
-                  endTime: new Date(booking.endTime),
-                  createdAt: booking.createdAt
-                    ? new Date(booking.createdAt)
-                    : undefined,
-                  actualStartTime: booking.actualStartTime
-                    ? new Date(booking.actualStartTime)
-                    : undefined,
-                  actualEndTime: booking.actualEndTime
-                    ? new Date(booking.actualEndTime)
-                    : undefined,
-                  verifiedAt: booking.verifiedAt
-                    ? new Date(booking.verifiedAt)
-                    : undefined,
-                  verificationEmailScheduledAt:
-                    booking.verificationEmailScheduledAt
-                      ? new Date(booking.verificationEmailScheduledAt)
-                      : undefined,
-                  verificationWindowOpenedAt: booking.verificationWindowOpenedAt
-                    ? new Date(booking.verificationWindowOpenedAt)
-                    : undefined,
-                  verificationWindowClosedAt: booking.verificationWindowClosedAt
-                    ? new Date(booking.verificationWindowClosedAt)
-                    : undefined,
-                  verificationEmailNextRetryAt:
-                    booking.verificationEmailNextRetryAt
-                      ? new Date(booking.verificationEmailNextRetryAt)
-                      : undefined,
-                  verificationEmailLastAttemptAt:
-                    booking.verificationEmailLastAttemptAt
-                      ? new Date(booking.verificationEmailLastAttemptAt)
-                      : undefined,
-                  verificationEmailFailedAt: booking.verificationEmailFailedAt
-                    ? new Date(booking.verificationEmailFailedAt)
-                    : undefined,
-                }) as Booking,
-            );
+            .map(parsePortableBooking);
           setBookings(loadedBookings);
           setBookingsStatus("ready");
         } catch (cause) {
@@ -1348,17 +1328,37 @@ const SmartRoomApplication: React.FC = () => {
       },
     });
   };
+  const mutatePortableAdminBooking = async (
+    operation: "edit_booking" | "approve_booking" | "reject_booking",
+    bookingId: string,
+    fields?: Partial<Booking>,
+  ) => {
+    const { booking } = await runPortableAdminTool<{ booking: PortableBooking }>(operation, {
+      bookingId,
+      ...(fields && { fields: serializeBookingFields(fields) }),
+    });
+    const updated = parsePortableBooking(booking);
+    portableAdminMutationVersion.current += 1;
+    setBookings(current => current.map(previous =>
+      previous.id === updated.id ? { ...previous, ...updated, canCancel: previous.canCancel } : previous,
+    ));
+  };
+
   const handleUpdateBooking = async (
     id: string,
     updatedFields: Partial<Booking>,
   ) => {
     try {
-      await updateFirestoreBookingWithConcurrency(id, updatedFields);
-      setBookings((current) =>
-        current.map((booking) =>
-          booking.id === id ? { ...booking, ...updatedFields } : booking,
-        ),
-      );
+      if (isPortableMailApiEnabled()) {
+        await mutatePortableAdminBooking("edit_booking", id, updatedFields);
+      } else {
+        await updateFirestoreBookingWithConcurrency(id, updatedFields);
+        setBookings((current) =>
+          current.map((booking) =>
+            booking.id === id ? { ...booking, ...updatedFields } : booking,
+          ),
+        );
+      }
       showNotification(
         uiText(language, "Booking successfully updated", "แก้ไขข้อมูลการจองสำเร็จแล้ว", "予約を更新しました", "已更新預約", "已更新预订"),
         "success",
@@ -1386,9 +1386,13 @@ const SmartRoomApplication: React.FC = () => {
 
   const handleApproveBooking = async (id: string) => {
     try {
-      await updateDoc(doc(db, "bookings", id), {
-        status: BookingStatus.CONFIRMED,
-      });
+      if (isPortableMailApiEnabled()) {
+        await mutatePortableAdminBooking("approve_booking", id);
+      } else {
+        await updateDoc(doc(db, "bookings", id), {
+          status: BookingStatus.CONFIRMED,
+        });
+      }
       showNotification(
         uiText(language, "Booking approved successfully", "อนุมัติการจองเรียบร้อยแล้ว", "予約を承認しました", "已核准預約", "已批准预订"),
         "success",
@@ -1470,10 +1474,7 @@ const SmartRoomApplication: React.FC = () => {
       onConfirm: async () => {
         try {
           if (isPortableMailApiEnabled()) {
-            await runPortableAdminTool("update_booking_verify_status", {
-              bookingIds: [id],
-              targetStatus: "REJECTED",
-            });
+            await mutatePortableAdminBooking("reject_booking", id);
           } else {
             const adminPayload = adminUser
               ? getAdminAuthPayload(adminUser)
@@ -1494,11 +1495,13 @@ const SmartRoomApplication: React.FC = () => {
               });
             }
           }
-          setBookings((prev) =>
-            prev.map((b) =>
-              b.id === id ? { ...b, status: BookingStatus.REJECTED } : b,
-            ),
-          );
+          if (!isPortableMailApiEnabled()) {
+            setBookings((prev) =>
+              prev.map((b) =>
+                b.id === id ? { ...b, status: BookingStatus.REJECTED } : b,
+              ),
+            );
+          }
           showNotification(
             uiText(language, "Booking rejected successfully", "ปฏิเสธการจองสำเร็จ", "予約を却下しました", "已拒絕預約", "已拒绝预订"),
             "success",

@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { Booking, Room, BookingStatus } from '../../types';
 import { DEPARTMENTS, BOOKING_START_HOUR, BOOKING_END_HOUR } from '../../constants';
 import { getDepartmentSelectOptions, Language, localeOf, uiText } from '../../translations';
+import { isPortableMailApiEnabled } from '../../utils/portableMailApi';
 
 // Helper to get local date input value in YYYY-MM-DD format
 const getDateInputValue = (date: Date): string => {
@@ -53,6 +54,7 @@ export const EditBookingModal: React.FC<EditBookingModalProps> = ({
   const [startHour, setStartHour] = useState(9);
   const [endHour, setEndHour] = useState(10);
   const [status, setStatus] = useState<BookingStatus>(BookingStatus.CONFIRMED);
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (booking) {
@@ -73,9 +75,11 @@ export const EditBookingModal: React.FC<EditBookingModalProps> = ({
   if (!isOpen || !booking) return null;
 
   const sortedRooms = [...rooms].sort((a, b) => a.name.localeCompare(b.name));
+  const isPortable = isPortableMailApiEnabled();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPortable && isSaving) return;
     const startH = Number(startHour);
     const endH = Number(endHour);
     if (!date || endH <= startH) {
@@ -91,7 +95,10 @@ export const EditBookingModal: React.FC<EditBookingModalProps> = ({
     const startTime = new Date(`${date}T${String(startH).padStart(2, '0')}:00:00`);
     const endTime = new Date(`${date}T${String(endH).padStart(2, '0')}:00:00`);
     
-    const success = await onSave(booking.id, {
+    const scheduleChanged = date !== getDateInputValue(booking.startTime)
+      || startH !== booking.startTime.getHours()
+      || endH !== Math.max(booking.startTime.getHours() + 1, booking.endTime.getHours());
+    const updatedFields = {
       roomId,
       title: title.trim(),
       organizer: organizer.trim(),
@@ -99,14 +106,20 @@ export const EditBookingModal: React.FC<EditBookingModalProps> = ({
       employeeId: employeeId.trim(),
       department,
       deskNumber: deskNumber.trim(),
-      startTime,
-      endTime,
-      status
-    });
+      ...(!isPortable || scheduleChanged ? { startTime, endTime } : {}),
+      ...(!isPortable && { status }),
+    };
 
-    if (success) {
-      onClose();
-      showNotification(uiText(language, 'Booking updated successfully.', 'อัปเดตรายการจองเรียบร้อยแล้ว', "予約を更新しました。", "已更新預約。", "已更新预订。"), 'success');
+    if (isPortable) setIsSaving(true);
+    try {
+      if (await onSave(booking.id, updatedFields)) {
+        onClose();
+        if (!isPortable) {
+          showNotification(uiText(language, 'Booking updated successfully.', 'อัปเดตรายการจองเรียบร้อยแล้ว', "予約を更新しました。", "已更新預約。", "已更新预订。"), 'success');
+        }
+      }
+    } finally {
+      if (isPortable) setIsSaving(false);
     }
   };
 
@@ -263,6 +276,7 @@ export const EditBookingModal: React.FC<EditBookingModalProps> = ({
             </button>
             <button
               type="submit"
+              disabled={isPortable && isSaving}
               className="px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold shadow-md hover:shadow-lg transition-all active:scale-[0.98]"
             >
               {t.save}
