@@ -17,7 +17,7 @@ import {
 } from "./types";
 import RoomCard from "./components/RoomCard";
 import BookingModal from "./components/BookingModal";
-import Dashboard from "./components/Dashboard";
+import Dashboard, { type DashboardMainView } from "./components/Dashboard";
 import LanguageSelect from "./components/LanguageSelect";
 import LeaderboardPage from "./components/LeaderboardPage";
 import AnnouncementModal from "./components/AnnouncementModal";
@@ -43,7 +43,7 @@ import {
   LayoutGrid,
   Calendar,
   BarChart3,
-  Settings,
+  ShieldCheck,
   Check,
   XCircle,
   AlertCircle,
@@ -82,6 +82,7 @@ import {
 } from "./firebase";
 import { isBookingNoCheckIn, isBookingRoomInUse } from "./utils/bookingStatus";
 import type { BookingTimeRange } from "./utils/bookingRanges";
+import { readDashboardPreferences, saveDashboardPreferences, type RoomFilter } from "./utils/dashboardPreferences";
 import {
   createPortableBooking,
   createPortableBookingBatch,
@@ -414,9 +415,19 @@ const SmartRoomApplication: React.FC = () => {
   }, [language]);
 
   const t = TRANSLATIONS[language];
-  const [dashboardActiveView, setDashboardActiveView] = useState<
-    "status" | "timeline"
-  >("status");
+  const [dashboardPreferences, setDashboardPreferences] = useState(readDashboardPreferences);
+  const { view: dashboardActiveView, sidebarCollapsed: isSidebarManuallyCollapsed, roomFilter: filterType } = dashboardPreferences;
+  const setDashboardActiveView = (view: DashboardMainView) => {
+    setDashboardPreferences(previous => ({ ...previous, view }));
+  };
+  const setFilterType = (roomFilter: RoomFilter) => {
+    setDashboardPreferences(previous => ({ ...previous, roomFilter }));
+  };
+
+  useEffect(() => {
+    saveDashboardPreferences(dashboardPreferences);
+  }, [dashboardPreferences]);
+
   const [portableNetworkReady, setPortableNetworkReady] = useState(
     () => !isPortableMailApiEnabled(),
   );
@@ -616,7 +627,6 @@ const SmartRoomApplication: React.FC = () => {
     setDashboardDataAttempt(attempt => attempt + 1);
   };
   const [selectedRoomId, setSelectedRoomId] = useState<string>("ALL");
-  const [filterType, setFilterType] = useState<string>("All");
   const [preselectedDate, setPreselectedDate] = useState<string | undefined>(
     undefined,
   );
@@ -679,7 +689,6 @@ const SmartRoomApplication: React.FC = () => {
   const [termsAccepted, setTermsAccepted] = useState<boolean | null>(getStoredTermsAcceptance);
   const [isUserGuideOpen, setIsUserGuideOpen] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
-  const [isSidebarManuallyCollapsed, setIsSidebarManuallyCollapsed] = useState(false);
   const [isTimelineBookingPanelOpen, setIsTimelineBookingPanelOpen] = useState(false);
   const [bookingSidebarOverride, setBookingSidebarOverride] = useState<boolean | null>(null);
   const handleTimelineBookingPanelChange = React.useCallback((isOpen: boolean) => {
@@ -2238,7 +2247,7 @@ const SmartRoomApplication: React.FC = () => {
 
   const toggleSidebar = () => {
     if (isTimelineSidebarActive) setBookingSidebarOverride(!isSidebarCollapsed);
-    else setIsSidebarManuallyCollapsed(!isSidebarCollapsed);
+    else setDashboardPreferences(previous => ({ ...previous, sidebarCollapsed: !previous.sidebarCollapsed }));
   };
 
   return (
@@ -2502,6 +2511,7 @@ const SmartRoomApplication: React.FC = () => {
           </div>
           <div className="sidebar-section shrink-0 p-6 mt-auto border-t border-slate-200">
             <button
+              type="button"
               onClick={() => {
                 if (adminUser) {
                   navigateToView("admin");
@@ -2512,9 +2522,9 @@ const SmartRoomApplication: React.FC = () => {
               }}
               aria-label={t.adminPanel}
               title={isSidebarCollapsed ? t.adminPanel : undefined}
-              className={`sidebar-link w-full text-left px-4 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-3 ${currentView === "admin" ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-50"} cursor-pointer`}
+              className={`sidebar-link flex w-full cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 text-left text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${currentView === "admin" ? "border-brand-200 bg-brand-50 text-brand-700" : "border-slate-200 bg-slate-50 text-slate-700 hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700"}`}
             >
-              <Settings className="w-5 h-5" />
+              <ShieldCheck aria-hidden="true" className="h-5 w-5 shrink-0" />
               <span className="sidebar-expanded-content">{t.adminPanel}</span>
             </button>
             <div
