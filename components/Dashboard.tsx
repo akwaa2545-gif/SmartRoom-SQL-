@@ -27,6 +27,7 @@ import {
 import { TRANSLATIONS, formatTimeString, formatDate, translateText, isRoomClosedAt, isRoomClosedAllDay, formatDepartment, getDepartmentSelectOptions, formatTimeRange, localeOf, uiText, type Language } from '../translations';
 import { getBookingDepartmentClassForState } from '../bookingVisualStyles';
 import BookingCard from './BookingCard';
+import PortableTimelineCell, { formatPortableClock, formatPortableInterval } from './PortableTimelineCell';
 import BookingDepartmentDropdown from './BookingDepartmentDropdown';
 import CheckInValidationModal from './CheckInValidationModal';
 import ConfirmationModal from './ConfirmationModal';
@@ -43,6 +44,11 @@ import { getPortableBookingAction, type PortableBookingAction } from '../utils/p
 import { getRoomAvailability } from '../utils/roomAvailability';
 import { readVisibleTimeSlotEdges } from '../utils/timelineScroll';
 import { useTimelineDragSelection } from '../utils/useTimelineDragSelection';
+import { fetchAvailabilitySample, readServerTime, usePortableAvailability, type AvailabilitySample } from '../utils/usePortableAvailability';
+import {
+  bangkokBookingDate, bangkokHour, checkPortableSelection, dragFreeFragments, getFreeSpans, getHourFragments, getHourSegments,
+  getPortableStatusAvailability, HOUR_MS, mergeSelectedFragments, MINUTE_MS, toPortableBookingRanges, type FreeFragment, type TimeSpan,
+} from '../utils/portableTimeline';
 import { MascotAssignments, normalizeMascotEmail } from '../utils/mascots';
 import { AssignedMascot } from './LeaderboardPanel';
 
@@ -52,7 +58,7 @@ interface TimelineSelection {
   roomId: string;
   date: string;
   hours: number[];
-  bookNowHour?: number;
+  fragments?: FreeFragment[];
 }
 
 interface DashboardProps {
@@ -70,6 +76,7 @@ interface DashboardProps {
   onActiveViewChange?: (view: DashboardMainView) => void;
   onTimelineBookingPanelChange?: (isOpen: boolean) => void;
   mascotAssignments?: MascotAssignments;
+  portableAvailabilityRevision?: number;
 }
 
 const getMailboxEmail = (user: YageoMailboxUser) => (
@@ -90,7 +97,8 @@ const Dashboard: React.FC<DashboardProps> = ({
   activeView,
   onActiveViewChange,
   onTimelineBookingPanelChange,
-  mascotAssignments = {}
+  mascotAssignments = {},
+  portableAvailabilityRevision = 0,
 }) => {
   const t = TRANSLATIONS[language];
   const isPortable = isPortableMailApiEnabled();
@@ -119,25 +127,30 @@ const Dashboard: React.FC<DashboardProps> = ({
   };
 
   // Date selection state - defaults to current day on web refresh
-  const [dateStr, setDateStr] = useState<string>(() => getTodayLocalDateString());
+  const [dateStr, setDateStr] = useState<string>(() => isPortable ? bangkokBookingDate(Date.now()) : getTodayLocalDateString());
+  const availabilityRoomKeys = isPortable ? rooms.map(room => room.id).sort().join(',') : '';
+  const availabilityRevision = isPortable ? JSON.stringify([
+    portableAvailabilityRevision,
+    bookings.map(booking => [booking.id, +booking.startTime, +booking.endTime, booking.status]),
+    rooms.map(room => [room.id, room.isClosed, room.closureStartDate, room.closureEndDate, room.closureStartTime, room.closureEndTime]),
+  ]) : '';
+  const portableAvailability = usePortableAvailability(availabilityRoomKeys, dateStr, availabilityRevision);
+  const serverClock = portableAvailability.samples?.values().next().value;
+  const dashboardNow = serverClock ? readServerTime(serverClock) : +liveTime;
 
   const selectedDateObj = useMemo(() => {
     return new Date(`${dateStr}T00:00:00`);
   }, [dateStr]);
 
-  const isToday = useMemo(() => {
-    return dateStr === getTodayLocalDateString();
-  }, [dateStr]);
+  const isToday = dateStr === (isPortable ? bangkokBookingDate(dashboardNow) : getTodayLocalDateString(liveTime));
 
   // Custom Calendar States & Logic
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [calendarYear, setCalendarYear] = useState(() => {
-    const d = new Date();
-    return d.getFullYear();
+    return selectedDateObj.getFullYear();
   });
   const [calendarMonth, setCalendarMonth] = useState(() => {
-    const d = new Date();
-    return d.getMonth();
+    return selectedDateObj.getMonth();
   });
 
   useEffect(() => {
@@ -372,7 +385,9 @@ const Dashboard: React.FC<DashboardProps> = ({
   const hours = useMemo(() => BOOKABLE_HOURS, []);
   const timelineGridScrollRef = useRef<HTMLDivElement | null>(null);
   const focusedTimelineRoomId = timelineRoomFocus?.date === dateStr ? timelineRoomFocus.roomId : undefined;
-  const currentTimelineHour = Math.min(Math.max(liveTime.getHours(), BOOKING_START_HOUR), BOOKING_END_HOUR - 1);
+  const hasFocusedAvailability = !!focusedTimelineRoomId && portableAvailability.samples?.has(focusedTimelineRoomId) === true;
+  const dashboardHour = isPortable ? new Date(dashboardNow + 7 * HOUR_MS).getUTCHours() : liveTime.getHours();
+  const currentTimelineHour = Math.min(Math.max(dashboardHour, BOOKING_START_HOUR), BOOKING_END_HOUR - 1);
 
   const getLocalDateString = (date: Date) => {
     const year = date.getFullYear();
@@ -419,7 +434,7 @@ const Dashboard: React.FC<DashboardProps> = ({
       slot.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [dashboardActiveView, focusedTimelineRoomId, selectedRoomId]);
+  }, [dashboardActiveView, focusedTimelineRoomId, selectedRoomId, hasFocusedAvailability]);
 
   const getMaintenanceAt = (room: Room, targetDateStr: string, hour?: number): { closed: boolean; reason?: string } => {
     const currentClosure = isRoomClosedAt(room, targetDateStr, hour, liveTime);
@@ -568,6 +583,10 @@ const Dashboard: React.FC<DashboardProps> = ({
   // Helper inside All-Room cards stats calculation
   const getAllBookingsForDate = useMemo(() => {
     return bookings.filter(b => {
+      if (isPortable) {
+        return bangkokBookingDate(+b.startTime) === dateStr &&
+          b.status !== BookingStatus.REJECTED && b.status !== BookingStatus.NO_SHOW;
+      }
       const bDate = new Date(b.startTime);
       const selDate = new Date(selectedDateObj);
       const isSameDate = bDate.getDate() === selDate.getDate() &&
@@ -579,7 +598,7 @@ const Dashboard: React.FC<DashboardProps> = ({
       if (isNoCheckIn(b)) return false;
       return true;
     });
-  }, [bookings, selectedDateObj, liveTime]);
+  }, [bookings, selectedDateObj, liveTime, dateStr, isPortable]);
 
   const sortBookingsByCurrentPriority = (a: Booking, b: Booking) => {
     const nowTime = liveTime.getTime();
@@ -646,6 +665,14 @@ const Dashboard: React.FC<DashboardProps> = ({
     return { ...getCellStatus(room.id, hour), isPast, closureCheck };
   };
 
+  const roomTimeline = new Map<string, { sample?: AvailabilitySample; now: number; free: TimeSpan[]; fragments: FreeFragment[] }>((isPortable ? rooms : []).map(room => {
+    const sample = portableAvailability.samples?.get(room.id);
+    const now = sample ? readServerTime(sample) : +liveTime;
+    const free = sample ? getFreeSpans(sample.data, now) : [];
+    const fragments = hours.flatMap(hour => getHourFragments(dateStr, hour, free, now));
+    return [room.id, { sample, now, free, fragments }] as const;
+  }));
+
   const timelineRoom = selectedRoomId === 'ALL' && dashboardActiveView === 'timeline' && timelineSelection?.date === dateStr
     ? rooms.find(room => room.id === timelineSelection.roomId)
     : undefined;
@@ -657,7 +684,14 @@ const Dashboard: React.FC<DashboardProps> = ({
   }, [isTimelineBookingPanelOpen, onTimelineBookingPanelChange]);
 
   const timelineHours = timelineSelection?.hours ?? [];
-  const isTimelineSelectionAvailable = !!timelineRoom && timelineHours.length > 0 &&
+  const selectedPortableRanges = mergeSelectedFragments(timelineSelection?.fragments ?? []);
+  const selectedSchedule = timelineRoom && roomTimeline.get(timelineRoom.id);
+  const portableSelectionIssue = selectedSchedule?.sample
+    ? checkPortableSelection(selectedPortableRanges, selectedSchedule.sample.data, selectedSchedule.now)
+    : { kind: 'stale' } as const;
+  const isTimelineSelectionAvailable = isPortable
+    ? !!timelineRoom && selectedPortableRanges.length > 0 && !portableSelectionIssue
+    : !!timelineRoom && timelineHours.length > 0 &&
     timelineHours.every(hour => {
       const slot = getTimelineSlot(timelineRoom, hour);
       return slot.status === 'free' && !slot.isPast && !slot.closureCheck.closed;
@@ -679,20 +713,43 @@ const Dashboard: React.FC<DashboardProps> = ({
     const next = selected.includes(hour)
       ? selected.filter(value => value !== hour)
       : [...selected, hour].sort((a, b) => a - b);
-    const currentHour = liveTime.getHours();
-    const bookNowHour = isPortable && next.includes(currentHour) && dateStr === getLocalDateString(liveTime) &&
-      (!selected.includes(currentHour) || timelineSelection?.bookNowHour === currentHour) ? currentHour : undefined;
-    setTimelineSelection(next.length > 0 ? { roomId, date: dateStr, hours: next, bookNowHour } : null);
+    setTimelineSelection(next.length > 0 ? { roomId, date: dateStr, hours: next } : null);
     setBookingError(null);
   };
+
+  const togglePortableSlot = (roomId: string, fragment: FreeFragment) => {
+    const selected = timelineRoom?.id === roomId && portableSelectionIssue?.kind !== 'stale' ? timelineSelection?.fragments ?? [] : [];
+    const matched = selected.some(item => item.end === fragment.end && (item.bookNow || item.start === fragment.start));
+    const next = selected.filter(item => item.start >= fragment.end || item.end <= fragment.start);
+    if (!matched) next.push(fragment);
+    setTimelineSelection(next.length ? { roomId, date: dateStr, hours: [], fragments: next } : null);
+    setBookingError(null);
+  };
+
+  const resolveFragments = (roomId: string, ends: number[]) =>
+    (roomTimeline.get(roomId)?.fragments ?? []).filter(fragment => ends.includes(fragment.end));
 
   const timelineDrag = useTimelineDragSelection({
     scrollRef: timelineGridScrollRef,
     panelOpen: isTimelineBookingPanelOpen,
     context: `${selectedRoomId}/${dashboardActiveView}/${dateStr}/${isSubmitting}`,
+    fragmentSelection: isPortable,
+    readTarget: isPortable ? (grid, _roomId, x, fallback) => {
+      const { left, right } = readVisibleTimeSlotEdges(grid);
+      if (right <= left) return fallback - 1;
+      const cursor = Math.max(left, Math.min(right - 1, x));
+      for (const header of grid.querySelectorAll<HTMLElement>('thead th[data-timeline-hour]')) {
+        const bounds = header.getBoundingClientRect();
+        if (bounds.right <= cursor || bounds.width <= 0) continue;
+        const fraction = Math.max(0, (cursor - bounds.left) / bounds.width);
+        return bangkokHour(dateStr, Number(header.dataset.timelineHour)) + Math.floor(fraction * HOUR_MS);
+      }
+      return fallback - 1;
+    } : undefined,
     getRange: (roomId, anchorHour, targetHour) => {
       const room = rooms.find(item => item.id === roomId);
       if (!room || isSubmitting) return [];
+      if (isPortable) return dragFreeFragments(roomTimeline.get(roomId)?.fragments ?? [], anchorHour, targetHour).map(item => item.end);
 
       const step = targetHour >= anchorHour ? 1 : -1;
       const range: number[] = [];
@@ -705,9 +762,7 @@ const Dashboard: React.FC<DashboardProps> = ({
       return step === 1 ? range : range.reverse();
     },
     onCommit: ({ roomId, hours }) => {
-      const currentHour = liveTime.getHours();
-      const bookNowHour = isPortable && dateStr === getLocalDateString(liveTime) && hours.includes(currentHour) ? currentHour : undefined;
-      setTimelineSelection({ roomId, date: dateStr, hours, bookNowHour });
+      setTimelineSelection(isPortable ? { roomId, date: dateStr, hours: [], fragments: resolveFragments(roomId, hours) } : { roomId, date: dateStr, hours });
       setBookingError(null);
     },
   });
@@ -729,24 +784,50 @@ const Dashboard: React.FC<DashboardProps> = ({
   const dragPreview = timelineDrag.preview;
   const dragPreviewRoom = dragPreview && rooms.find(room => room.id === dragPreview.roomId);
   const displayedTimelinePanelDetails = timelineRoom && dragPreview && dragPreviewRoom
-    ? { roomName: dragPreviewRoom.name, selection: { ...dragPreview, date: dateStr } }
+    ? { roomName: dragPreviewRoom.name, selection: { ...dragPreview, date: dateStr,
+      fragments: isPortable ? resolveFragments(dragPreview.roomId, dragPreview.hours) : undefined } }
     : timelinePanelDetails;
-  const timelineSummaryRanges = groupBookingHours(displayedTimelinePanelDetails?.selection.hours ?? []).map(range => {
-    const bookNow = range.startHour === displayedTimelinePanelDetails?.selection.bookNowHour;
-    const startMinutes = bookNow ? liveTime.getHours() * 60 + liveTime.getMinutes() : range.startHour * 60;
-    return { ...range, bookNow, durationMinutes: Math.max(0, range.endHour * 60 - startMinutes) };
-  });
+  const displaySelection = displayedTimelinePanelDetails?.selection;
+  const timelineSummaryRanges = isPortable
+    ? mergeSelectedFragments(displaySelection?.fragments ?? []).map(range => {
+      const now = roomTimeline.get(displaySelection!.roomId)?.now ?? range.start;
+      const start = range.bookNow ? Math.min(range.end, Math.max(range.start, now)) : range.start;
+      return { key: range.start, label: formatPortableInterval({ start, end: range.end }, language),
+        durationMinutes: (range.end - start) / MINUTE_MS };
+    })
+    : groupBookingHours(displaySelection?.hours ?? []).map(({ startHour, endHour }) => ({
+      key: startHour, label: formatSelectedRange(startHour, endHour), durationMinutes: (endHour - startHour) * 60,
+    }));
   const formatBookingHours = useMemo(
     () => new Intl.NumberFormat(language, { style: 'unit', unit: 'hour', unitDisplay: 'long' }).format,
     [language],
   );
   const formatBookingMinutes = useMemo(
-    () => new Intl.NumberFormat(language, { style: 'unit', unit: 'minute', unitDisplay: 'long' }).format,
+    () => new Intl.NumberFormat(language, { style: 'unit', unit: 'minute', unitDisplay: 'long', maximumFractionDigits: 2 }).format,
     [language],
   );
-  const formatBookingDuration = (minutes: number) => minutes % 60 === 0 ? formatBookingHours(minutes / 60) : formatBookingMinutes(minutes);
+  const formatBookingDuration = (minutes: number) => isPortable ? formatBookingMinutes(minutes) : formatBookingHours(minutes / 60);
   const isTimelineEmailConfirmation = !!timelinePanelDetails && emailConfirmModal.isOpen &&
     emailConfirmModal.timelineSelection === timelinePanelDetails.selection;
+  const staleSelectionText = uiText(language,
+    'Availability changed. Select the available time again before confirming.',
+    'สถานะห้องเปลี่ยนแปลงแล้ว โปรดเลือกช่วงเวลาที่ว่างอีกครั้งก่อนยืนยัน',
+    '空き状況が変わりました。確定前に空いている時間を選び直してください。',
+    '空檔已有變更。請重新選取可預約時段後再確認。',
+    '空闲时段已有变更。请重新选择可预订的时段后再确认。');
+  const portableSelectionText = portableSelectionIssue?.kind === 'short'
+    ? uiText(language,
+      `Select at least ${formatBookingMinutes(portableSelectionIssue.minimum)} for each time range.`,
+      `เลือกอย่างน้อย ${formatBookingMinutes(portableSelectionIssue.minimum)} ต่อช่วงเวลา`,
+      `各時間帯を ${formatBookingMinutes(portableSelectionIssue.minimum)} 以上選択してください。`,
+      `每個時段請至少選取 ${formatBookingMinutes(portableSelectionIssue.minimum)}。`,
+      `每个时段请至少选择 ${formatBookingMinutes(portableSelectionIssue.minimum)}。`)
+    : staleSelectionText;
+  useEffect(() => {
+    if (isPortable && isTimelineEmailConfirmation && portableSelectionIssue?.kind === 'stale') {
+      setEmailConfirmModal(previous => ({ ...previous, isOpen: false }));
+    }
+  }, [isPortable, isTimelineEmailConfirmation, portableSelectionIssue?.kind]);
   const confirmEmailText = uiText(language, 'Yes, correct', 'ใช่, ถูกต้อง', "はい、間違いありません", "是，正確", "是，正确");
   const cancelEmailText = uiText(language, 'No, let me check', 'ไม่ใช่, ตรวจสอบอีกครั้ง', "いいえ、確認します", "否，我要再確認", "否，我要再确认");
   const dismissEmailConfirmation = () => setEmailConfirmModal(prev => ({ ...prev, isOpen: false }));
@@ -779,8 +860,9 @@ const Dashboard: React.FC<DashboardProps> = ({
     return { status: 'free' as const, booking: null };
   };
 
-  const formatSelectedRange = (startHour: number, endHour: number) =>
-    formatTimeRange(`${String(startHour).padStart(2, '0')}:00`, `${String(endHour).padStart(2, '0')}:00`, language);
+  function formatSelectedRange(startHour: number, endHour: number) {
+    return formatTimeRange(`${String(startHour).padStart(2, '0')}:00`, `${String(endHour).padStart(2, '0')}:00`, language);
+  }
   const getSelectedRangesStr = (hoursList: number[]) => groupBookingHours(hoursList)
     .map(({ startHour, endHour }) => formatSelectedRange(startHour, endHour)).join(', ');
 
@@ -963,17 +1045,24 @@ const Dashboard: React.FC<DashboardProps> = ({
     if (!bookingRoom || !onConfirmBooking) return;
     setIsSubmitting(true);
     try {
-      const ranges = groupBookingHours(bookingHours).map(({ startHour, endHour }) => {
+      let ranges = groupBookingHours(bookingHours).map(({ startHour, endHour }) => {
         const startTime = new Date(new Date(selectedDateObj).setHours(startHour, 0, 0, 0));
         const endTime = new Date(new Date(selectedDateObj).setHours(endHour, 0, 0, 0));
-        if (isPortable && timelineSelection?.bookNowHour === startHour) {
-          return { startTime, endTime, mode: 'book-now' as const, latestStartTime: new Date(+startTime + 3_600_000) };
-        }
         return { startTime, endTime };
       });
 
       const verifiedEmailUser = await validateExactYageoMailbox(normalizedEmail);
       setSelectedEmailUser(verifiedEmailUser);
+      if (isPortable && timelineRoom) {
+        const fresh = await fetchAvailabilitySample(timelineRoom.id, dateStr, AbortSignal.timeout(15_000));
+        if (!selectedPortableRanges.length || checkPortableSelection(selectedPortableRanges, fresh.data, readServerTime(fresh))) {
+          portableAvailability.refresh();
+          dismissEmailConfirmation();
+          setBookingError(staleSelectionText);
+          return;
+        }
+        ranges = toPortableBookingRanges(selectedPortableRanges);
+      }
 
       const bookingData = {
         roomId: bookingRoom.id,
@@ -1001,9 +1090,14 @@ const Dashboard: React.FC<DashboardProps> = ({
         setIsDetailsModalOpen(false);
         setBookingError(null);
       } else {
+        if (isPortable && timelineRoom) {
+          portableAvailability.refresh();
+          dismissEmailConfirmation();
+        }
         setBookingError(uiText(language, "Unable to complete booking. Please check the email, selected times, and room availability.", "ไม่สามารถจองได้ กรุณาตรวจสอบอีเมล ช่วงเวลา และสถานะห้อง", "予約できませんでした。メールアドレス、選択した時間、会議室の空き状況を確認してください。", "無法完成預約，請確認電子郵件、所選時段與會議室是否可用。", "无法完成预订，请确认电子邮箱、所选时段和会议室是否可用。"));
       }
     } catch (err: any) {
+      if (isPortable && timelineRoom) dismissEmailConfirmation();
       setBookingError(err.message || uiText(language, "Error occurred during booking", "เกิดข้อผิดพลาดระหว่างการจอง", "予約中にエラーが発生しました。", "預約時發生錯誤。", "预订时发生错误。"));
     } finally {
       setIsSubmitting(false);
@@ -1014,18 +1108,19 @@ const Dashboard: React.FC<DashboardProps> = ({
     e.preventDefault();
     if (!onConfirmBooking || !bookingRoom || dragPreview) return;
 
-    if (bookingHours.length === 0) {
+    const usesPortableSelection = isPortable && !!timelineRoom;
+    if (!usesPortableSelection && bookingHours.length === 0) {
       setBookingError(uiText(language, 'Please select at least 1 hour block on the timeline grid.', 'กรุณาเลือกช่วงเวลาบนตารางอย่างน้อย 1 ชั่วโมง', "タイムラインで1時間以上の枠を選択してください。", "請在時段表上選擇至少一個小時。", "请在时段表上选择至少一个小时。"));
       return;
     }
 
-    if (bookingHours.some(hour => !Number.isInteger(hour) || hour < BOOKING_START_HOUR || hour >= BOOKING_END_HOUR)) {
+    if (!usesPortableSelection && bookingHours.some(hour => !Number.isInteger(hour) || hour < BOOKING_START_HOUR || hour >= BOOKING_END_HOUR)) {
       setBookingError(uiText(language, 'Rooms can only be booked between 07:00 and 19:00.', 'สามารถจองห้องได้เฉพาะเวลา 07:00 - 19:00 เท่านั้น', "予約できる時間は07:00～19:00です。", "僅能預約 07:00 至 19:00 的時段。", "仅可预订 07:00 至 19:00 的时段。"));
       return;
     }
 
     if (timelineRoom && !isTimelineSelectionAvailable) {
-      setBookingError(t.timelineSelectionUnavailable);
+      setBookingError(isPortable ? portableSelectionText : t.timelineSelectionUnavailable);
       return;
     }
 
@@ -1473,7 +1568,7 @@ const Dashboard: React.FC<DashboardProps> = ({
     <div className="flex shrink-0 select-none items-center space-x-1.5 whitespace-nowrap rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 shadow-xs">
       <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
       <span>
-        {uiText(language, 'Current Time:', 'เวลาปัจจุบัน:', "現在時刻：", "目前時間：", "当前时间：")} <span className="font-mono font-extrabold text-slate-800 text-xs tracking-wider">{liveTime.toLocaleTimeString(localeOf(language), { hour12: false })}</span> {language === 'th' ? 'น.' : ''}
+        {uiText(language, 'Current Time:', 'เวลาปัจจุบัน:', "現在時刻：", "目前時間：", "当前时间：")} <span className="font-mono font-extrabold text-slate-800 text-xs tracking-wider">{new Date(dashboardNow).toLocaleTimeString(localeOf(language), { hour12: false, ...(isPortable && { timeZone: 'Asia/Bangkok' }) })}</span> {language === 'th' ? 'น.' : ''}
       </span>
     </div>
   );
@@ -1677,21 +1772,37 @@ const Dashboard: React.FC<DashboardProps> = ({
             </div>
           </div>
 
+          {isPortable && !!portableAvailability.failed?.size && (
+            <button type="button" onClick={portableAvailability.refresh} className="text-xs font-semibold text-amber-800 underline">
+              {uiText(language, 'Retry availability', 'ลองโหลดเวลาว่างอีกครั้ง', '空き状況を再取得', '重新載入空檔', '重新加载空闲时段')}
+            </button>
+          )}
+
           {/* Subview 1: Status Cards */}
           {dashboardActiveView === 'status' && (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
               {sortedRooms.map(room => {
-                const roomStats = getRoomStateAtDateStr(room, getAllBookingsForDate, isToday, liveTime);
-                const availability = getRoomAvailability(
+                const portableSchedule = roomTimeline.get(room.id);
+                const roomStats = getRoomStateAtDateStr(
+                  room, getAllBookingsForDate, isToday, portableSchedule ? new Date(portableSchedule.now) : liveTime,
+                );
+                const availability = isPortable ? (portableSchedule?.sample
+                  ? getPortableStatusAvailability(portableSchedule.sample.data, portableSchedule.now)
+                  : null)
+                  : getRoomAvailability(
                   selectedDateObj,
                   liveTime,
-                  bookings.filter(booking => booking.roomId === room.id && !(isPortable && booking.actualEndTime)),
+                  bookings.filter(booking => booking.roomId === room.id),
                   hour => getMaintenanceAt(room, dateStr, hour).closed,
                 );
                 const availabilityLabel = availability
                   ? (availability.kind === 'availableUntil' ? t.statusAvailableUntil : t.statusNextAvailable)
-                    .replace('{time}', formatTimeString(availability.time.toTimeString().slice(0, 5), language))
-                  : t.statusNoAvailability;
+                    .replace('{time}', isPortable ? formatPortableClock(+availability.time, language) : formatTimeString(availability.time.toTimeString().slice(0, 5), language))
+                  : isPortable && !portableSchedule?.sample
+                    ? (portableAvailability.failed?.has(room.id)
+                      ? uiText(language, 'Availability unavailable', 'ไม่สามารถโหลดเวลาว่าง', '空き状況を取得できません', '無法取得空檔', '无法获取空闲时段')
+                      : uiText(language, 'Loading availability…', 'กำลังโหลดเวลาว่าง…', '空き状況を読み込み中…', '正在載入空檔…', '正在加载空闲时段…'))
+                    : t.statusNoAvailability;
 
                 const isClosedAllDayCheck = isRoomClosedAllDay(room, dateStr, liveTime);
                 const isClosedAllDay = isClosedAllDayCheck.closed;
@@ -1908,7 +2019,10 @@ const Dashboard: React.FC<DashboardProps> = ({
                   <tbody className="divide-y divide-cyan-100">
                     {sortedRooms.map(room => {
                       const isFocusedRoom = room.id === focusedTimelineRoomId;
-                      const row1Cells = hours.map(hour => {
+                      const portableSchedule = roomTimeline.get(room.id);
+                      const portableBookings = isPortable ? bookings.filter(booking => booking.roomId === room.id &&
+                        booking.status !== BookingStatus.REJECTED && booking.status !== BookingStatus.NO_SHOW) : [];
+                      const row1Cells = isPortable ? [] : hours.map(hour => {
                         const { status, booking, isPast, closureCheck } = getTimelineSlot(room, hour);
                         const isClosedHour = closureCheck.closed;
 
@@ -1945,7 +2059,30 @@ const Dashboard: React.FC<DashboardProps> = ({
                             </td>
 
                             {/* Hour Cells for Room */}
-                            {(() => {
+                            {isPortable ? hours.map(hour => {
+                              const start = bangkokHour(dateStr, hour);
+                              const end = start + HOUR_MS;
+                              const now = portableSchedule?.now ?? +liveTime;
+                              const occupied = portableBookings.filter(booking => +booking.startTime < end && +booking.endTime > start);
+                              const selected = dragPreview?.roomId === room.id
+                                ? resolveFragments(room.id, dragPreview.hours)
+                                : !dragPreview && timelineRoom?.id === room.id ? timelineSelection?.fragments ?? [] : [];
+                              return <React.Fragment key={hour}><PortableTimelineCell
+                                roomName={room.name} slot={{ start, end }} language={language} disabled={isSubmitting}
+                                fragments={portableSchedule?.fragments.filter(fragment => fragment.hour === hour) ?? []}
+                                segments={getHourSegments({ start, end }, portableSchedule?.free ?? [], occupied.map(booking => ({
+                                  start: +booking.startTime, end: +booking.endTime, ended: Boolean(booking.actualEndTime),
+                                })), now)}
+                                selected={selected}
+                                cards={occupied.filter(booking => +booking.startTime >= start || hour === BOOKING_START_HOUR)
+                                  .map(booking => renderBookingCard(booking))}
+                                onPointerDown={(event, fragment) => timelineDrag.beginDrag(event, room.id, fragment.end)}
+                                onToggle={(fragment, button, pressed) => {
+                                  togglePortableSlot(room.id, fragment);
+                                  timelineDrag.scrollToClickedSlot(pressed && portableSelectionIssue?.kind !== 'stale' ? null : button);
+                                }}
+                              /></React.Fragment>;
+                            }) : (() => {
                               const renderedCells: React.ReactNode[] = [];
 
                               for (let index = 0; index < row1Cells.length;) {
@@ -2069,11 +2206,9 @@ const Dashboard: React.FC<DashboardProps> = ({
                               </tr>
                             </thead>
                             <tbody className="font-semibold">
-                              {timelineSummaryRanges.map(({ startHour, endHour, bookNow, durationMinutes }) => (
-                                <tr key={startHour}>
-                                  <td className="py-0.5 pr-3">{bookNow
-                                    ? `${uiText(language, 'Now', 'ตอนนี้', '今すぐ', '現在', '现在')} – ${formatTimeValue(endHour, language)}`
-                                    : formatSelectedRange(startHour, endHour)}</td>
+                              {timelineSummaryRanges.map(({ key, label, durationMinutes }) => (
+                                <tr key={key}>
+                                  <td className="py-0.5 pr-3">{label}</td>
                                   <td className="whitespace-nowrap py-0.5 text-right">{formatBookingDuration(durationMinutes)}</td>
                                 </tr>
                               ))}
@@ -2090,7 +2225,8 @@ const Dashboard: React.FC<DashboardProps> = ({
                             )}
                           </table>
                           <p role="status" className="mt-2 text-xs font-semibold text-rose-700 empty:hidden">
-                            {timelineRoom && !dragPreview && !isTimelineSelectionAvailable && t.timelineSelectionUnavailable}
+                            {timelineRoom && !dragPreview && !isTimelineSelectionAvailable &&
+                              (isPortable ? portableSelectionText : t.timelineSelectionUnavailable)}
                           </p>
                         </section>
                       )}

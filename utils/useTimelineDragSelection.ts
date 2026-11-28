@@ -24,6 +24,8 @@ interface TimelineDragOptions {
   context: string;
   getRange: (roomId: string, anchorHour: number, targetHour: number) => number[];
   onCommit: (range: TimelineRange) => void;
+  readTarget?: (grid: HTMLDivElement, roomId: string, x: number, fallback: number) => number;
+  fragmentSelection?: boolean;
 }
 
 function readTimelineHour(grid: HTMLDivElement, x: number, fallback: number) {
@@ -35,17 +37,17 @@ function readTimelineHour(grid: HTMLDivElement, x: number, fallback: number) {
   return column ? Number(column.dataset.timelineHour) : fallback;
 }
 
-export function useTimelineDragSelection({ scrollRef, panelOpen, context, getRange, onCommit }: TimelineDragOptions) {
+export function useTimelineDragSelection({ scrollRef, panelOpen, context, getRange, onCommit, readTarget, fragmentSelection }: TimelineDragOptions) {
   const [preview, setPreview] = useState<TimelineRange | null>(null);
   const drag = useRef<DragSession | null>(null);
   const frame = useRef<number | null>(null);
   const cancelClickScroll = useRef<(() => void) | null>(null);
   const suppressClick = useRef(false);
-  const currentCallbacks = useRef({ getRange, onCommit });
+  const currentCallbacks = useRef({ getRange, onCommit, readTarget });
 
   useLayoutEffect(() => {
-    currentCallbacks.current = { getRange, onCommit };
-  }, [getRange, onCommit]);
+    currentCallbacks.current = { getRange, onCommit, readTarget };
+  }, [getRange, onCommit, readTarget]);
 
   const stopDrag = useCallback(() => {
     const session = drag.current;
@@ -78,13 +80,16 @@ export function useTimelineDragSelection({ scrollRef, panelOpen, context, getRan
 
   const rangeAtPointer = (grid: HTMLDivElement, session: DragSession): TimelineRange => ({
     roomId: session.roomId,
-    hours: currentCallbacks.current.getRange(session.roomId, session.anchorHour, readTimelineHour(grid, session.x, session.anchorHour)),
+    hours: currentCallbacks.current.getRange(
+      session.roomId, session.anchorHour,
+      currentCallbacks.current.readTarget?.(grid, session.roomId, session.x, session.anchorHour) ?? readTimelineHour(grid, session.x, session.anchorHour),
+    ),
   });
 
   const updatePreview = (range: TimelineRange) => {
     setPreview(previous => previous?.roomId === range.roomId &&
       previous.hours.length === range.hours.length &&
-      previous.hours[0] === range.hours[0] ? previous : range);
+      previous.hours.every((hour, index) => hour === range.hours[index]) ? previous : range);
   };
 
   const scrollFrame = (time: number) => {
@@ -155,7 +160,8 @@ export function useTimelineDragSelection({ scrollRef, panelOpen, context, getRan
     if (range.hours.length) {
       currentCallbacks.current.onCommit(range);
       const endHour = range.hours[0] < session.anchorHour ? range.hours[0] : range.hours.at(-1);
-      const slot = session.button.closest('tr')?.querySelector<HTMLButtonElement>(`[data-timeline-slot="${endHour}"]`);
+      const attribute = fragmentSelection ? 'data-timeline-fragment' : 'data-timeline-slot';
+      const slot = session.button.closest('tr')?.querySelector<HTMLButtonElement>(`[${attribute}="${endHour}"]`);
       scrollToClickedSlot(slot ?? null);
     }
   };

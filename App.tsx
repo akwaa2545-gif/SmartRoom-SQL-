@@ -83,6 +83,7 @@ import {
 } from "./firebase";
 import { isBookingNoCheckIn, isBookingRoomInUse } from "./utils/bookingStatus";
 import type { BookingTimeRange } from "./utils/bookingRanges";
+import { bangkokBookingDate, bangkokHour } from "./utils/portableTimeline";
 import { getPortableBookingConfirmation } from "./utils/portableBookingPresentation";
 import type { PortableBookingAction } from "./utils/portableBookingActions";
 import { readDashboardPreferences, saveDashboardPreferences, type RoomFilter } from "./utils/dashboardPreferences";
@@ -1895,7 +1896,10 @@ const SmartRoomApplication: React.FC = () => {
           : [{ startTime: bookingData.startTime, endTime: bookingData.endTime }];
         const hasValidBookingTimes = ranges.length > 0 &&
           ranges.length <= BOOKING_END_HOUR - BOOKING_START_HOUR &&
-          ranges.every(range => range && isFullBookingHour(range.startTime) && isFullBookingHour(range.endTime));
+          ranges.every(range => range && (isPortable
+            ? range.startTime instanceof Date && Number.isFinite(+range.startTime) &&
+              range.endTime instanceof Date && Number.isFinite(+range.endTime)
+            : isFullBookingHour(range.startTime) && isFullBookingHour(range.endTime)));
 
         if (!hasValidBookingTimes) {
           showNotification(
@@ -1910,6 +1914,11 @@ const SmartRoomApplication: React.FC = () => {
         bookingDayStart.setHours(BOOKING_START_HOUR, 0, 0, 0);
         const bookingDayEnd = new Date(ranges[0].startTime);
         bookingDayEnd.setHours(BOOKING_END_HOUR, 0, 0, 0);
+        if (isPortable) {
+          const date = bangkokBookingDate(+ranges[0].startTime);
+          bookingDayStart.setTime(bangkokHour(date, BOOKING_START_HOUR));
+          bookingDayEnd.setTime(bangkokHour(date, BOOKING_END_HOUR));
+        }
 
         if (
           ranges.some(({ startTime, endTime }, index) =>
@@ -1928,7 +1937,7 @@ const SmartRoomApplication: React.FC = () => {
           effectiveRooms.find((room) => room.id === bookingData.roomId) ||
           rooms.find((room) => room.id === bookingData.roomId);
         if (
-          ranges.some(({ startTime, endTime }) => hasClosedBookingSlot(roomForBooking, startTime, endTime))
+          !isPortable && ranges.some(({ startTime, endTime }) => hasClosedBookingSlot(roomForBooking, startTime, endTime))
         ) {
           showNotification(
             uiText(language, "Cannot book during a temporary disabled period.", "ไม่สามารถจองช่วงเวลาที่ห้องปิดใช้งานชั่วคราวได้", "利用停止中の時間帯は予約できません。", "暫停使用期間無法預約。", "暂停使用期间无法预订。"),
@@ -2656,6 +2665,7 @@ const SmartRoomApplication: React.FC = () => {
               onActiveViewChange={setDashboardActiveView}
               onTimelineBookingPanelChange={handleTimelineBookingPanelChange}
               mascotAssignments={mascotAssignments}
+              portableAvailabilityRevision={portableBookingRefresh}
             />
           ))}
 
