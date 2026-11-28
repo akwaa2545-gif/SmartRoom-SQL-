@@ -13,6 +13,7 @@ const { createHealthResponse } = require("./health");
 const { createSqlBookingService } = require("./booking-creation");
 const { createSqlAdminBookingService } = require("./admin-booking");
 const { archiveExpiredSqlBooking } = require("./booking-archive");
+const { createSqlAdminUserService } = require("./admin-users");
 const {
   currentBangkokMonth,
   leaderboardEntries,
@@ -47,6 +48,7 @@ const {
 } = require("./admin-activity");
 
 const config = localConfig ?? getConfig();
+const adminSessionSecret = localMode ? crypto.randomBytes(32).toString("base64url") : config.adminSessionSecret;
 if (localMode) {
   admin.initializeApp({ projectId: config.firebaseProjectId });
 } else {
@@ -58,6 +60,7 @@ if (localMode) {
 const databaseId = localMode ? undefined : process.env.FIREBASE_DATABASE_ID;
 const db = databaseId ? getFirestore(databaseId) : getFirestore();
 const pool = new sql.ConnectionPool(config.sql);
+const adminUsers = createSqlAdminUserService({ sql, pool });
 const {
   createSingle: createSqlBooking,
   createBatch: createSqlBookingBatch,
@@ -267,7 +270,7 @@ async function lookupMailbox(email) {
 }
 
 async function getAdminAccount(username) {
-  if (!config.adminSessionSecret) {
+  if (!adminSessionSecret) {
     throw new ApiError(
       503,
       "admin-auth-not-configured",
@@ -524,7 +527,7 @@ async function loginAdmin(request, input) {
   const expiresAt = Date.now() + ADMIN_SESSION_TTL_MS;
   const token = createSession(
     { ...user, sessionVersion, sid: sessionId },
-    config.adminSessionSecret,
+    adminSessionSecret,
     expiresAt,
   );
   await createAdminSessionActivity(
@@ -542,7 +545,7 @@ async function loginAdmin(request, input) {
 async function requireAdminSession(request) {
   const header = request.headers.authorization || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  const session = verifySession(token, config.adminSessionSecret);
+  const session = verifySession(token, adminSessionSecret);
   if (!session)
     throw new ApiError(
       401,
@@ -2935,6 +2938,9 @@ async function runAdminTool(session, input) {
         "Only super admins can run this administrative action.",
       );
   };
+  if (tool === "list_admin_users") return { users: await adminUsers.list(session) };
+  if (tool === "create_admin_user") return { user: await adminUsers.create(session, payload) };
+  if (tool === "delete_admin_user") return adminUsers.remove(session, payload.id);
   if (tool === "edit_booking" || tool === "approve_booking" || tool === "reject_booking") {
     if (!["SUPER_ADMIN", "APPROVER"].includes(session.role))
       throw new ApiError(403, "admin-role-required", "Only administrators and approvers can manage bookings.");

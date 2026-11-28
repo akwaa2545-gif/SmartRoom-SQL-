@@ -7,7 +7,7 @@ import ConfirmationModal from './ConfirmationModal';
 import { collection, onSnapshot, setDoc, doc, deleteDoc } from 'firebase/firestore';
 import { signInAnonymously } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
-import { getPortableAdminEmailHistory, getPortableAdminMascotAssignments, getPortableAdminPassword, getPortableAdminSessions, heartbeatPortableAdminSession, isPortableMailApiEnabled, loginPortableAdmin, logoutPortableAdmin, PortableAdminMascotAssignment, PortableAdminSessionsResponse, PortableMailboxUser, runPortableAdminTool, searchPortableMailboxes } from '../utils/portableMailApi';
+import { createPortableAdminUser, deletePortableAdminUser, getPortableAdminEmailHistory, getPortableAdminMascotAssignments, getPortableAdminSessions, heartbeatPortableAdminSession, isPortableMailApiEnabled, listPortableAdminUsers, loginPortableAdmin, logoutPortableAdmin, PortableAdminMascotAssignment, PortableAdminSessionsResponse, PortableAdminUser, PortableMailboxUser, runPortableAdminTool, searchPortableMailboxes } from '../utils/portableMailApi';
 import { db, auth, functions, handleFirestoreError, OperationType } from '../firebase';
 import { AdminGuideModal } from './admin/AdminGuideModal';
 import { EditBookingModal } from './admin/EditBookingModal';
@@ -427,6 +427,14 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
 
   // Data State with Firebase Persistence
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
+  const [activeTab, setActiveTab] = useState<AdminTab>('analytics');
+  const isPortable = isPortableMailApiEnabled();
+  const [portableAdminUsers, setPortableAdminUsers] = useState<PortableAdminUser[]>([]);
+  const [adminUsersLoad, setAdminUsersLoad] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [adminUsersLoadAttempt, setAdminUsersLoadAttempt] = useState(0);
+  const [isSavingAdminUser, setIsSavingAdminUser] = useState(false);
+  const directoryRevision = useRef(0);
+  const visibleAdminUsers: (PortableAdminUser & { password?: string })[] = isPortable ? portableAdminUsers : adminUsers;
   const [adminSessionsData, setAdminSessionsData] = useState<PortableAdminSessionsResponse | null>(null);
   const [isAdminSessionsLoading, setIsAdminSessionsLoading] = useState(false);
   const [adminSessionsError, setAdminSessionsError] = useState('');
@@ -445,6 +453,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
 
   // Real-time admins listener and seeding on Firestore
   useEffect(() => {
+    if (isPortable) return;
     if (!currentUser) {
       setAdminUsers(INITIAL_ADMIN_USERS);
       return;
@@ -484,7 +493,22 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     });
 
     return () => unsubscribe();
-  }, [currentUser]);
+  }, [currentUser, isPortable]);
+
+  useEffect(() => {
+    if (!isPortable || currentUser?.role !== 'SUPER_ADMIN' || activeTab !== 'users') return;
+    let active = true;
+    const revision = directoryRevision.current;
+    setAdminUsersLoad('loading');
+    void listPortableAdminUsers().then(({ users }) => {
+      if (!active) return;
+      if (revision === directoryRevision.current) setPortableAdminUsers(users);
+      setAdminUsersLoad('ready');
+    }).catch(() => {
+      if (active) setAdminUsersLoad('error');
+    });
+    return () => { active = false; };
+  }, [isPortable, currentUser?.id, currentUser?.role, activeTab, adminUsersLoadAttempt]);
 
   const loadAdminSessions = async () => {
     if (!currentUser || currentUser.role !== 'SUPER_ADMIN' || !isPortableMailApiEnabled()) return;
@@ -530,7 +554,6 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   }, [currentUser?.id, currentUser?.role]);
 
   // UI State
-  const [activeTab, setActiveTab] = useState<AdminTab>('analytics');
 
   // Super Admins get a periodically refreshed view of active admin sessions.
   useEffect(() => {
@@ -734,10 +757,13 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     employeeId: '',
     phone: ''
   });
-  const passwordErrorMessage = t.adminPasswordRequirement;
+  const passwordErrorMessage = isPortable
+    ? uiText(language, 'Use 12–256 characters with an uppercase letter, a lowercase letter, and a number.', 'ใช้ 12–256 อักขระ โดยมีตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก และตัวเลข', '12～256文字で、大文字・小文字・数字を含めてください。', '請使用 12–256 個字元，並包含大寫字母、小寫字母及數字。', '请使用 12–256 个字符，并包含大写字母、小写字母和数字。')
+    : t.adminPasswordRequirement;
   const loginErrorMessage = loginErrorKey ? t[loginErrorKey] : '';
   const validatePassword = (password: string) => (
-    password.length >= 8 &&
+    password.length >= (isPortable ? 12 : 8) &&
+    (!isPortable || password.length <= 256) &&
     /[a-z]/.test(password) &&
     /[A-Z]/.test(password) &&
     /\d/.test(password)
@@ -827,14 +853,14 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       return;
     }
 
-    const password = newUserForm.password.trim();
+    const password = isPortable ? newUserForm.password : newUserForm.password.trim();
     const employeeId = newUserForm.employeeId.trim();
     const phone = newUserForm.phone.trim();
     const passwordError = validatePassword(password) ? '' : passwordErrorMessage;
-    const employeeIdError = /^\d{7}$/.test(employeeId)
+    const employeeIdError = isPortable || /^\d{7}$/.test(employeeId)
       ? ''
       : t.employeeIdSevenDigits;
-    const phoneError = /^\d{4}$/.test(phone)
+    const phoneError = isPortable || /^\d{4}$/.test(phone)
       ? ''
       : t.deskNumberFourDigits;
 
@@ -844,6 +870,29 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       return;
     }
     setNewUserFormErrors({ password: '', employeeId: '', phone: '' });
+
+    if (isPortable) {
+      if (isSavingAdminUser) return;
+      setIsSavingAdminUser(true);
+      try {
+        const { user } = await createPortableAdminUser({
+          username: newUserForm.username.trim(), role: newUserForm.role, password,
+        });
+        directoryRevision.current += 1;
+        setPortableAdminUsers(users => [...users.filter(existing => existing.id !== user.id), user]
+          .sort((a, b) => a.username.localeCompare(b.username)));
+        setIsUserModalOpen(false);
+        setNewUserForm({ username: '', password: '', employeeId: '', phone: '', department: 'HR', role: 'APPROVER' });
+        showNotification(t.adminCreatedSuccess, 'success');
+      } catch (error) {
+        showNotification((error as { code?: string })?.code === 'admin-username-exists'
+          ? t.usernameExists
+          : error instanceof Error ? error.message : uiText(language, 'Admin creation failed.', 'สร้างผู้ดูแลไม่สำเร็จ', '管理者を作成できませんでした。', '無法新增管理員。', '无法创建管理员。'), 'error');
+      } finally {
+        setIsSavingAdminUser(false);
+      }
+      return;
+    }
 
     if (adminUsers.some(u => u.username === newUserForm.username)) {
       showNotification(t.usernameExists, 'error');
@@ -896,6 +945,19 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       confirmText: t.deleteButton,
       cancelText: t.cancel,
       onConfirm: async () => {
+        if (isPortable) {
+          setConfirmModal(prev => ({ ...prev, isOpen: false }));
+          try {
+            await deletePortableAdminUser(id);
+            directoryRevision.current += 1;
+            setPortableAdminUsers(users => users.filter(user => user.id !== id));
+            showNotification(uiText(language, 'Admin deleted successfully.', 'ลบผู้ดูแลเรียบร้อยแล้ว', '管理者を削除しました。', '已刪除管理員。', '已删除管理员。'), 'success');
+          } catch (error) {
+            showNotification(error instanceof Error ? error.message
+              : uiText(language, 'Admin deletion failed.', 'ลบผู้ดูแลไม่สำเร็จ', '管理者を削除できませんでした。', '無法刪除管理員。', '无法删除管理员。'), 'error');
+          }
+          return;
+        }
         try {
           const deleteAdminAccount = httpsCallable(functions, 'deleteAdminAccount');
           await deleteAdminAccount({ targetAdminDocId: id });
@@ -1790,6 +1852,10 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   const handleDeleteBooking = (booking: Booking) => {
+    if (isPortable) {
+      onDeleteBooking(booking.id);
+      return;
+    }
     setConfirmModal({
       isOpen: true,
       title: uiText(language, 'Confirm Delete Booking', 'Confirm Delete Booking', '予約の削除を確認', '確認刪除預約', '确认删除预订'),
@@ -1800,32 +1866,15 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       onConfirm: async () => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
         try {
-          if (isPortableMailApiEnabled()) {
-            try {
-              await runPortableAdminTool('delete_booking', { bookingId: booking.id });
-            } catch (portableErr) {
-              const adminPayload = getCurrentAdminAuthPayload();
-              if (adminPayload) {
-                const deleteBookingAsAdmin = httpsCallable(functions, 'deleteBookingAsAdmin');
-                await deleteBookingAsAdmin({
-                  bookingId: booking.id,
-                  admin: adminPayload
-                });
-              } else {
-                throw portableErr;
-              }
-            }
+          const adminPayload = getCurrentAdminAuthPayload();
+          if (adminPayload) {
+            const deleteBookingAsAdmin = httpsCallable(functions, 'deleteBookingAsAdmin');
+            await deleteBookingAsAdmin({
+              bookingId: booking.id,
+              admin: adminPayload
+            });
           } else {
-            const adminPayload = getCurrentAdminAuthPayload();
-            if (adminPayload) {
-              const deleteBookingAsAdmin = httpsCallable(functions, 'deleteBookingAsAdmin');
-              await deleteBookingAsAdmin({
-                bookingId: booking.id,
-                admin: adminPayload
-              });
-            } else {
-              await deleteDoc(doc(db, 'bookings', booking.id));
-            }
+            await deleteDoc(doc(db, 'bookings', booking.id));
           }
           onDeleteBooking(booking.id);
           showNotification(uiText(language, 'Booking successfully deleted', 'Booking successfully deleted', '予約を削除しました', '已刪除預約', '已删除预订'), 'success');
@@ -2101,22 +2150,22 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   }, [forceEmailBookingOptions, forceEmailBookingId]);
 
   const getCurrentAdminAuthPayload = () => {
-    if (!currentUser) return null;
+    if (!currentUser || isPortable) return null;
     return {
       id: currentUser.id,
       firestoreDocId: currentUser.id,
       username: currentUser.username,
-      password: isPortableMailApiEnabled() ? getPortableAdminPassword() : (currentUser.password || ''),
+      password: currentUser.password || '',
       role: currentUser.role,
     };
   };
 
   const runInternalAdminTool = async <T,>(tool: InternalAdminToolName, payload: Record<string, unknown> = {}) => {
+    if (isPortable) return runPortableAdminTool<T>(tool, payload);
     const adminPayload = getCurrentAdminAuthPayload();
     if (!adminPayload) {
       throw new Error(uiText(language, 'Admin session is required.', 'Admin session is required.', '管理者としてログインしてください。', '請以管理員身分登入。', '请以管理员身份登录。'));
     }
-    if (isPortableMailApiEnabled()) return runPortableAdminTool<T>(tool, payload);
     const runTool = httpsCallable(functions, 'runInternalAdminTool');
     const response = await runTool({
       tool,
@@ -4370,6 +4419,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
           <div className="p-4 border-b border-slate-200 flex justify-between items-center">
             <h2 className="font-bold text-slate-800">{t.userMgmtTab}</h2>
             <button
+              disabled={isPortable && adminUsersLoad !== 'ready'}
               onClick={() => {
                 setNewUserFormErrors({ password: '', employeeId: '', phone: '' });
                 setIsUserModalOpen(true);
@@ -4387,12 +4437,27 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 <tr>
                   <th className="px-6 py-3">{t.username}</th>
                   <th className="px-6 py-3">{t.role}</th>
-                  <th className="px-6 py-3">{t.password}</th>
+                  {!isPortable && <th className="px-6 py-3">{t.password}</th>}
                   <th className="px-6 py-3 text-right">{t.actionsCol}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium">
-                {adminUsers.map(user => (
+                {isPortable && adminUsersLoad !== 'ready' ? (
+                  <tr>
+                    <td colSpan={3} className="px-6 py-4">
+                      {adminUsersLoad === 'loading' ? (
+                        <p role="status">{uiText(language, 'Loading admin accounts…', 'กำลังโหลดบัญชีผู้ดูแล…', '管理者アカウントを読み込み中…', '正在載入管理員帳號…', '正在加载管理员账号…')}</p>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-3">
+                          <p role="alert">{uiText(language, 'The Portable API could not load admin accounts.', 'Portable API ไม่สามารถโหลดบัญชีผู้ดูแลได้', 'Portable APIから管理者アカウントを読み込めませんでした。', 'Portable API 無法載入管理員帳號。', 'Portable API 无法加载管理员账号。')}</p>
+                          <button type="button" className="font-semibold text-brand-700 underline" onClick={() => setAdminUsersLoadAttempt(attempt => attempt + 1)}>
+                            {uiText(language, 'Try again', 'ลองอีกครั้ง', '再試行', '再試一次', '重试')}
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ) : visibleAdminUsers.map(user => (
                   <tr key={user.id} className="hover:bg-slate-50 transition-colors">
                     <td className="px-6 py-4 font-semibold text-slate-900 flex items-center">
                       <div className="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center mr-3">
@@ -4406,9 +4471,9 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                         {user.role === 'SUPER_ADMIN' ? t.superAdmin : t.approver}
                       </span>
                     </td>
-                    <td className="px-6 py-4 text-slate-400 font-mono text-xs font-semibold">
-                      {user.password}
-                    </td>
+                    {!isPortable && (
+                      <td className="px-6 py-4 text-slate-400 font-mono text-xs font-semibold">{user.password}</td>
+                    )}
                     <td className="px-6 py-4 text-right">
                       {user.id !== currentUser.id && (
                         <button
@@ -4701,6 +4766,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               <button
                 onClick={() => {
                   setNewUserFormErrors({ password: '', employeeId: '', phone: '' });
+                  if (isPortable) setNewUserForm(previous => ({ ...previous, password: '' }));
                   setIsUserModalOpen(false);
                 }}
                 className="text-slate-400 hover:text-slate-600 transition-colors p-1"
@@ -4712,32 +4778,37 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
             <form onSubmit={handleCreateUser} className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1 min-h-0">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-1">
+                  <label htmlFor="new-admin-username" className="block text-sm font-semibold text-slate-700 mb-1">
                     {t.username} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     required
                     type="text"
+                    id="new-admin-username"
+                    maxLength={isPortable ? 128 : undefined}
                     value={newUserForm.username}
                     onChange={(e) => setNewUserForm({ ...newUserForm, username: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 font-medium"
-                    placeholder={t.usernameEmailPlaceholder}
+                    placeholder={isPortable ? t.username : t.usernameEmailPlaceholder}
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-1">
+                  <label htmlFor="new-admin-password" className="block text-sm font-semibold text-slate-700 mb-1">
                     {t.password} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     required
                     type="password"
+                    id="new-admin-password"
+                    autoComplete={isPortable ? 'new-password' : undefined}
+                    maxLength={isPortable ? 256 : undefined}
                     value={newUserForm.password}
                     onChange={(e) => {
                       const password = e.target.value;
                       setNewUserForm({ ...newUserForm, password });
                       setNewUserFormErrors(prev => ({
                         ...prev,
-                        password: prev.password && validatePassword(password.trim()) ? '' : prev.password
+                        password: prev.password && validatePassword(isPortable ? password : password.trim()) ? '' : prev.password
                       }));
                     }}
                     aria-invalid={Boolean(newUserFormErrors.password)}
@@ -4756,7 +4827,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              {!isPortable && <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-1">
                     {t.employeeId} <span className="text-rose-500">*</span>
@@ -4823,10 +4894,10 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                     </p>
                   )}
                 </div>
-              </div>
+              </div>}
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
+              <div className={isPortable ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-2 gap-4'}>
+                {!isPortable && <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-1">
                     {t.department} <span className="text-rose-500">*</span>
                   </label>
@@ -4840,13 +4911,14 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                       <option key={value} value={value}>{label}</option>
                     ))}
                   </select>
-                </div>
+                </div>}
                 <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-1">
+                  <label htmlFor="new-admin-role" className="block text-sm font-semibold text-slate-700 mb-1">
                     {t.role} <span className="text-rose-500">*</span>
                   </label>
                   <select
                     required
+                    id="new-admin-role"
                     value={newUserForm.role}
                     onChange={(e) => setNewUserForm({ ...newUserForm, role: e.target.value as AdminRole })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 font-semibold bg-white"
@@ -4862,6 +4934,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                   type="button"
                   onClick={() => {
                     setNewUserFormErrors({ password: '', employeeId: '', phone: '' });
+                    if (isPortable) setNewUserForm(previous => ({ ...previous, password: '' }));
                     setIsUserModalOpen(false);
                   }}
                   className="flex-1 px-4 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors font-semibold"
@@ -4870,6 +4943,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 </button>
                 <button
                   type="submit"
+                  disabled={isPortable && isSavingAdminUser}
                   className="flex-1 px-4 py-2 bg-brand-500 text-white rounded-lg hover:bg-brand-600 transition-colors font-bold"
                 >
                   {t.createAdminUser}

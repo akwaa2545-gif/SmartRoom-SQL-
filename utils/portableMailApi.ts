@@ -10,7 +10,6 @@ if (isPortableLocalDevelopment && apiBaseUrl !== 'http://127.0.0.1:8787') {
 const fetchFromApi = (path: string, init: RequestInit) =>
   fetch(`${apiBaseUrl}${path}`, isPortableLocalDevelopment ? { ...init, redirect: 'error' } : init);
 const ADMIN_SESSION_STORAGE_KEY = 'smartroom_portable_admin_session';
-const ADMIN_PASSWORD_STORAGE_KEY = 'smartroom_portable_admin_password';
 
 const getStoredAdminSessionToken = () => {
   try {
@@ -32,19 +31,14 @@ const saveAdminSessionToken = (token: string) => {
   }
 };
 
-const savePortableAdminPassword = (password: string) => {
-  try {
-    if (password) {
-      sessionStorage.setItem(ADMIN_PASSWORD_STORAGE_KEY, password);
-    } else {
-      sessionStorage.removeItem(ADMIN_PASSWORD_STORAGE_KEY);
-    }
-  } catch {
-    // Private browsing or restrictive browser settings can block session storage.
-  }
-};
-
 let adminSessionToken = getStoredAdminSessionToken();
+if (apiBaseUrl) {
+  try {
+    sessionStorage.removeItem('smartroom_portable_admin_password');
+  } catch {
+    // Session storage may be unavailable.
+  }
+}
 
 export type LocalNetworkAccessResult = 'granted' | 'requested' | 'denied' | 'failed' | 'unavailable';
 
@@ -305,14 +299,12 @@ export const loginPortableAdmin = async (username: string, password: string) => 
   if (!response.ok || !payload.success || !payload.data?.token || !payload.data.user) throw new Error(payload.error?.message || 'Admin login failed.');
   adminSessionToken = payload.data.token;
   saveAdminSessionToken(adminSessionToken);
-  savePortableAdminPassword(password);
   return payload.data.user;
 };
 export const logoutPortableAdmin = () => {
   const token = adminSessionToken;
   adminSessionToken = '';
   saveAdminSessionToken('');
-  savePortableAdminPassword('');
   if (token && apiBaseUrl) {
     void fetchFromApi('/api/admin/session/logout', {
       method: 'POST',
@@ -321,14 +313,6 @@ export const logoutPortableAdmin = () => {
     }).catch(() => undefined);
   }
 };
-export const getPortableAdminPassword = () => {
-  try {
-    return sessionStorage.getItem(ADMIN_PASSWORD_STORAGE_KEY) || '';
-  } catch {
-    return '';
-  }
-};
-
 const requestPortableAdmin = async <T>(path: string, init?: RequestInit): Promise<T> => {
   if (!adminSessionToken) throw new Error('Please sign in to Admin again.');
   const response = await fetchFromApi(path, {
@@ -357,6 +341,19 @@ export const runPortableAdminTool = async <T>(tool: string, payload: Record<stri
   }
   return result.data as T;
 };
+
+export interface PortableAdminUser {
+  id: string;
+  username: string;
+  role: 'SUPER_ADMIN' | 'APPROVER';
+}
+
+export const listPortableAdminUsers = () =>
+  runPortableAdminTool<{ users: PortableAdminUser[] }>('list_admin_users', {});
+export const createPortableAdminUser = (input: Pick<PortableAdminUser, 'username' | 'role'> & { password: string }) =>
+  runPortableAdminTool<{ user: PortableAdminUser }>('create_admin_user', input);
+export const deletePortableAdminUser = (id: string) =>
+  runPortableAdminTool<{ id: string; deleted: true }>('delete_admin_user', { id });
 export const getPortableAdminEmailHistory = async () => {
   if (!adminSessionToken) throw new Error('Please sign in to Admin again.');
   const response = await fetchFromApi('/api/admin/email-history?limit=200', { headers: { authorization: `Bearer ${adminSessionToken}` } });
