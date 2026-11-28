@@ -52,6 +52,7 @@ interface TimelineSelection {
   roomId: string;
   date: string;
   hours: number[];
+  bookNowHour?: number;
 }
 
 interface DashboardProps {
@@ -640,7 +641,7 @@ const Dashboard: React.FC<DashboardProps> = ({
     const today = getLocalDateString(liveTime);
     const currentHour = liveTime.getHours();
     const isPast = dateStr < today || (dateStr === today &&
-      (hour < currentHour || (hour === currentHour && liveTime.getMinutes() >= 15)));
+      (hour < currentHour || (!isPortable && hour === currentHour && liveTime.getMinutes() >= 15)));
     const closureCheck = getMaintenanceAt(room, dateStr, hour);
     return { ...getCellStatus(room.id, hour), isPast, closureCheck };
   };
@@ -678,7 +679,10 @@ const Dashboard: React.FC<DashboardProps> = ({
     const next = selected.includes(hour)
       ? selected.filter(value => value !== hour)
       : [...selected, hour].sort((a, b) => a - b);
-    setTimelineSelection(next.length > 0 ? { roomId, date: dateStr, hours: next } : null);
+    const currentHour = liveTime.getHours();
+    const bookNowHour = isPortable && next.includes(currentHour) && dateStr === getLocalDateString(liveTime) &&
+      (!selected.includes(currentHour) || timelineSelection?.bookNowHour === currentHour) ? currentHour : undefined;
+    setTimelineSelection(next.length > 0 ? { roomId, date: dateStr, hours: next, bookNowHour } : null);
     setBookingError(null);
   };
 
@@ -701,7 +705,9 @@ const Dashboard: React.FC<DashboardProps> = ({
       return step === 1 ? range : range.reverse();
     },
     onCommit: ({ roomId, hours }) => {
-      setTimelineSelection({ roomId, date: dateStr, hours });
+      const currentHour = liveTime.getHours();
+      const bookNowHour = isPortable && dateStr === getLocalDateString(liveTime) && hours.includes(currentHour) ? currentHour : undefined;
+      setTimelineSelection({ roomId, date: dateStr, hours, bookNowHour });
       setBookingError(null);
     },
   });
@@ -725,11 +731,20 @@ const Dashboard: React.FC<DashboardProps> = ({
   const displayedTimelinePanelDetails = timelineRoom && dragPreview && dragPreviewRoom
     ? { roomName: dragPreviewRoom.name, selection: { ...dragPreview, date: dateStr } }
     : timelinePanelDetails;
-  const timelineSummaryRanges = groupBookingHours(displayedTimelinePanelDetails?.selection.hours ?? []);
-  const formatBookingDuration = useMemo(
+  const timelineSummaryRanges = groupBookingHours(displayedTimelinePanelDetails?.selection.hours ?? []).map(range => {
+    const bookNow = range.startHour === displayedTimelinePanelDetails?.selection.bookNowHour;
+    const startMinutes = bookNow ? liveTime.getHours() * 60 + liveTime.getMinutes() : range.startHour * 60;
+    return { ...range, bookNow, durationMinutes: Math.max(0, range.endHour * 60 - startMinutes) };
+  });
+  const formatBookingHours = useMemo(
     () => new Intl.NumberFormat(language, { style: 'unit', unit: 'hour', unitDisplay: 'long' }).format,
     [language],
   );
+  const formatBookingMinutes = useMemo(
+    () => new Intl.NumberFormat(language, { style: 'unit', unit: 'minute', unitDisplay: 'long' }).format,
+    [language],
+  );
+  const formatBookingDuration = (minutes: number) => minutes % 60 === 0 ? formatBookingHours(minutes / 60) : formatBookingMinutes(minutes);
   const isTimelineEmailConfirmation = !!timelinePanelDetails && emailConfirmModal.isOpen &&
     emailConfirmModal.timelineSelection === timelinePanelDetails.selection;
   const confirmEmailText = uiText(language, 'Yes, correct', 'ใช่, ถูกต้อง', "はい、間違いありません", "是，正確", "是，正确");
@@ -948,10 +963,14 @@ const Dashboard: React.FC<DashboardProps> = ({
     if (!bookingRoom || !onConfirmBooking) return;
     setIsSubmitting(true);
     try {
-      const ranges = groupBookingHours(bookingHours).map(({ startHour, endHour }) => ({
-        startTime: new Date(new Date(selectedDateObj).setHours(startHour, 0, 0, 0)),
-        endTime: new Date(new Date(selectedDateObj).setHours(endHour, 0, 0, 0)),
-      }));
+      const ranges = groupBookingHours(bookingHours).map(({ startHour, endHour }) => {
+        const startTime = new Date(new Date(selectedDateObj).setHours(startHour, 0, 0, 0));
+        const endTime = new Date(new Date(selectedDateObj).setHours(endHour, 0, 0, 0));
+        if (isPortable && timelineSelection?.bookNowHour === startHour) {
+          return { startTime, endTime, mode: 'book-now' as const, latestStartTime: new Date(+startTime + 3_600_000) };
+        }
+        return { startTime, endTime };
+      });
 
       const verifiedEmailUser = await validateExactYageoMailbox(normalizedEmail);
       setSelectedEmailUser(verifiedEmailUser);
@@ -2050,10 +2069,12 @@ const Dashboard: React.FC<DashboardProps> = ({
                               </tr>
                             </thead>
                             <tbody className="font-semibold">
-                              {timelineSummaryRanges.map(({ startHour, endHour }) => (
+                              {timelineSummaryRanges.map(({ startHour, endHour, bookNow, durationMinutes }) => (
                                 <tr key={startHour}>
-                                  <td className="py-0.5 pr-3">{formatSelectedRange(startHour, endHour)}</td>
-                                  <td className="whitespace-nowrap py-0.5 text-right">{formatBookingDuration(endHour - startHour)}</td>
+                                  <td className="py-0.5 pr-3">{bookNow
+                                    ? `${uiText(language, 'Now', 'ตอนนี้', '今すぐ', '現在', '现在')} – ${formatTimeValue(endHour, language)}`
+                                    : formatSelectedRange(startHour, endHour)}</td>
+                                  <td className="whitespace-nowrap py-0.5 text-right">{formatBookingDuration(durationMinutes)}</td>
                                 </tr>
                               ))}
                             </tbody>
@@ -2062,7 +2083,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                                 <tr>
                                   <th scope="row" className="pr-3 pt-1.5 text-left">{t.totalBookingDuration}</th>
                                   <td className="whitespace-nowrap pt-1.5 text-right">
-                                    {formatBookingDuration(timelineSummaryRanges.reduce((total, { startHour, endHour }) => total + endHour - startHour, 0))}
+                                    {formatBookingDuration(timelineSummaryRanges.reduce((total, { durationMinutes }) => total + durationMinutes, 0))}
                                   </td>
                                 </tr>
                               </tfoot>
@@ -2143,7 +2164,7 @@ const Dashboard: React.FC<DashboardProps> = ({
 
                 const isPastDay = new Date(selectedDateObj).setHours(0, 0, 0, 0) < new Date(liveTime).setHours(0, 0, 0, 0);
                 const isTodayDate = new Date(selectedDateObj).toDateString() === liveTime.toDateString();
-                const isPast = isPastDay || (isTodayDate && (hour < liveTime.getHours() || (hour === liveTime.getHours() && liveTime.getMinutes() >= 15)));
+                const isPast = isPastDay || (isTodayDate && (hour < liveTime.getHours() || (!isPortable && hour === liveTime.getHours() && liveTime.getMinutes() >= 15)));
                 const isCurrentHour = isToday && hour === liveTime.getHours();
                 const isPending = booking?.status === BookingStatus.PENDING;
                 const isNoCheckInStatus = booking ? isNoCheckIn(booking) : false;

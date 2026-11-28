@@ -1944,7 +1944,7 @@ const SmartRoomApplication: React.FC = () => {
           ranges.some(({ startTime, endTime }) => b.startTime < endTime && b.endTime > startTime),
         );
 
-        if (isOverlapping) {
+        if (!isPortable && isOverlapping) {
           return false;
         }
 
@@ -2004,7 +2004,10 @@ const SmartRoomApplication: React.FC = () => {
         const [firstBooking] = newBookings;
 
         if (isPortable) {
-          const serialized = newBookings.map(serializeBookingFields);
+          const serialized = newBookings.map((booking, index) => {
+            const { mode, latestStartTime } = ranges[index];
+            return serializeBookingFields({ ...booking, mode, latestStartTime });
+          });
           const saved = serialized.length === 1
             ? [(await createPortableBooking(serialized[0])).booking]
             : (await createPortableBookingBatch(serialized)).bookings;
@@ -2145,6 +2148,17 @@ const SmartRoomApplication: React.FC = () => {
           uiText(language, "This room was just booked by someone else. Please choose another time.", "ช่วงเวลานี้มีการจองห้องแล้ว กรุณาเลือกเวลาอื่น", "この時間は先に予約されました。別の時間を選択してください。", "此時段剛被他人預約，請選擇其他時段。", "此时段刚被他人预订，请选择其他时段。"),
           "error",
         );
+        return false;
+      }
+      if (isPortable) {
+        const code = (e as { code?: string } | null)?.code;
+        const message = code === "insufficient-booking-duration"
+          ? uiText(language, "The selected range is too short. Select more time or choose another range.", "ช่วงเวลาที่เลือกสั้นเกินไป โปรดเลือกเวลาเพิ่มหรือเลือกช่วงเวลาอื่น", "選択した時間が短すぎます。時間を延ばすか、別の時間帯を選択してください。", "選取的時段太短。請增加時間或選擇其他時段。", "所选时段太短。请增加时间或选择其他时段。")
+          : code === "stale-booking-time" || code === "booking-room-closed" || code === "outside-booking-hours"
+            ? uiText(language, "This time is no longer bookable. Check the schedule and select another time.", "ไม่สามารถจองช่วงเวลานี้ได้แล้ว โปรดตรวจสอบตารางและเลือกเวลาใหม่", "この時間帯は予約できません。予定を確認し、別の時間帯を選択してください。", "此時段已無法預約。請查看行程並選擇其他時段。", "此时段已无法预订。请查看日程并选择其他时段。")
+            : uiText(language, "The booking could not be saved. Please try again.", "บันทึกการจองไม่สำเร็จ โปรดลองอีกครั้ง", "予約を保存できませんでした。もう一度お試しください。", "無法儲存預約。請再試一次。", "无法保存预订。请重试。");
+        refreshPortableAvailability();
+        showNotification(message, "error");
         return false;
       }
       handleFirestoreError(e, OperationType.CREATE, "bookings");

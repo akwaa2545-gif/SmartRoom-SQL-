@@ -1,6 +1,8 @@
 export interface BookingTimeRange {
   startTime: Date;
   endTime: Date;
+  mode?: 'advance' | 'book-now';
+  latestStartTime?: Date;
 }
 
 export function groupBookingHours(hours: readonly number[]) {

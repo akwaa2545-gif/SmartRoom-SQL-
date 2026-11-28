@@ -79,8 +79,9 @@ export interface PortableBooking {
   actualEndTime?: string;
   noShowMarkedAt?: string;
   verifiedAt?: string;
-  verificationEmailStatus?: 'queued' | 'pending_retry' | 'sending' | 'sent' | 'failed';
-  verificationEmailScheduledAt?: string;
+  verificationEmailStatus?: 'queued' | 'pending_retry' | 'sending' | 'sent' | 'failed' | 'skipped';
+  verificationEmailScheduledAt?: string | null;
+  notificationEligibility?: 'confirmation-only' | 'confirmation-and-reminder';
   verificationWindowOpenedAt?: string;
   verificationWindowClosedAt?: string;
   canCancel?: boolean;
@@ -228,6 +229,18 @@ export const isPortableMailApiEnabled = () => Boolean(apiBaseUrl);
 
 export const getPortableRooms = (signal?: AbortSignal) => request<{ rooms: PortableRoom[] }>('/api/rooms', { signal });
 export const getPortableBookings = (signal?: AbortSignal) => request<{ bookings: PortableBooking[] }>('/api/bookings', { signal });
+export interface PortableBookingAvailability {
+  roomId: string;
+  date: string;
+  serverTime: string;
+  minimums: { advanceMinutes: number; bookNowMinutes: number };
+  freeIntervals: { startTime: string; endTime: string }[];
+}
+
+export const getPortableBookingAvailability = (roomId: string, date: string, signal?: AbortSignal) => {
+  const params = new URLSearchParams({ roomId, date });
+  return request<PortableBookingAvailability>(`/api/bookings/availability?${params}`, { signal });
+};
 export const getPortableActiveAnnouncement = async (page: string, audience: 'guests' | 'logged_in', signal?: AbortSignal) => {
   const response = await fetchFromApi(`/api/announcements/active?page=${encodeURIComponent(page)}&audience=${encodeURIComponent(audience)}`, {
     headers: { accept: 'application/json' },
@@ -363,11 +376,11 @@ export const getPortableAdminEmailHistory = async () => {
   return result.data?.history || [];
 };
 export const createPortableBooking = (booking: Record<string, unknown>) =>
-  request<{ booking: PortableBooking; status: 'queued'; scheduledAt: string }>('/api/bookings', { method: 'POST', body: JSON.stringify(booking) });
+  request<{ booking: PortableBooking; status: 'queued' | 'skipped'; scheduledAt: string | null }>('/api/bookings', { method: 'POST', body: JSON.stringify(booking) });
 export const createPortableBookingBatch = (bookings: Record<string, unknown>[]) =>
   request<{ bookings: PortableBooking[] }>('/api/bookings/batch', { method: 'POST', body: JSON.stringify({ bookings }) });
 export const getPortableVerificationContext = (bookingId: string, token: string) => request<PortableVerificationContext>(`/api/bookings/${encodeURIComponent(bookingId)}/verification-context?token=${encodeURIComponent(token)}`);
 export const searchPortableMailboxes = (query: string) => request<{ users?: PortableMailboxUser[] }>(`/api/mailboxes?query=${encodeURIComponent(query)}`);
 export const lookupPortableMailbox = (email: string) => request<PortableMailboxLookupResponse>('/api/mailboxes/lookup', { method: 'POST', body: JSON.stringify({ email }) });
-export const sendPortableBookingVerificationEmail = (bookingId: string, email: string) => request<{ bookingId?: string; scheduledAt?: string; windowStart?: string; windowEnd?: string; sentAt?: string; verifyUrl?: string; status?: 'queued' | 'sent' }>('/api/booking-verification-emails', { method: 'POST', body: JSON.stringify({ bookingId, email }) });
+export const sendPortableBookingVerificationEmail = (bookingId: string, email: string) => request<{ bookingId?: string; scheduledAt?: string; windowStart?: string; windowEnd?: string; sentAt?: string; verifyUrl?: string; status?: 'queued' | 'sent' | 'skipped' }>('/api/booking-verification-emails', { method: 'POST', body: JSON.stringify({ bookingId, email }) });
 export const verifyPortableBookingToken = (bookingId: string, token: string) => request<{ title?: string; alreadyVerified?: boolean }>('/api/bookings/verify-token', { method: 'POST', body: JSON.stringify({ bookingId, token }) });

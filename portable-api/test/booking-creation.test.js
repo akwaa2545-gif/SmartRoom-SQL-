@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createSqlBookingService } = require("../src/booking-creation");
+const { bookingMinimums } = require("../src/booking-availability");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const day = new Date(Date.now() + 7 * DAY_MS).toISOString().slice(0, 10);
@@ -19,7 +20,7 @@ function booking(id, start, end, fields = {}) {
   };
 }
 
-function fixture({ conflictAt, queueFailureAt } = {}) {
+function fixture({ conflictAt, queueFailureAt, now = new Date(`${day}T07:00:00+07:00`), room = {}, occupied = [], minimums } = {}) {
   const events = [];
   const savedBookings = [];
   const savedEmails = [];
@@ -53,9 +54,13 @@ function fixture({ conflictAt, queueFailureAt } = {}) {
             }
             if (command.includes("FROM dbo.Rooms")) {
               events.push("room");
-              return { recordset: [{ Id: fields.roomId }] };
+              return { recordset: [{ Id: fields.roomId, ...room }] };
             }
+            if (command.includes("FROM dbo.Bookings") && command.includes("SELECT StartTime, EndTime"))
+              return { recordset: occupied };
+            if (command.includes("AS ServerTime")) return { recordset: [{ ServerTime: now }] };
             if (command.includes("FROM dbo.Bookings")) {
+              assert.doesNotMatch(command, /DATEADD\(minute, 15/);
               events.push("check");
               const conflict = transaction.bookings.length === conflictAt;
               return { recordset: conflict ? [{ Id: "existing" }] : [] };
@@ -81,7 +86,8 @@ function fixture({ conflictAt, queueFailureAt } = {}) {
                 createdAt: new Date("2026-01-01T00:00:00Z"),
                 bookingVersion: "0000000000000001",
                 status: "CONFIRMED",
-                verificationEmailStatus: "queued",
+                verificationEmailStatus: fields.emailStatus ?? "queued",
+                verificationEmailScheduledAt: fields.scheduledAt,
               }] };
             }
             assert.match(command, /INSERT INTO dbo\.EmailQueue/);
@@ -105,7 +111,7 @@ function fixture({ conflictAt, queueFailureAt } = {}) {
     },
   };
   return {
-    ...createSqlBookingService({ sql, pool, yageoDomain: "yageo.com" }),
+    ...createSqlBookingService({ sql, pool, yageoDomain: "yageo.com", minimums }),
     events,
     savedBookings,
     savedEmails,
@@ -164,13 +170,13 @@ test("validates every range before starting a transaction", async () => {
   assert.deepEqual(events, []);
 });
 
-test("accepts adjacent ranges and an exclusive end at Bangkok midnight", async () => {
+test("accepts adjacent ranges and an exclusive end at closing time", async () => {
   const { createBatch } = fixture();
-  const evening = booking("evening", "22:00:00", "23:00:00");
-  const last = booking("last", "23:00:00", "00:00:00", { endTime: `${nextDay}T00:00:00+07:00` });
+  const evening = booking("evening", "17:00:00", "18:00:00");
+  const last = booking("last", "18:00:00", "19:00:00");
   const { bookings } = await createBatch({ bookings: [evening, last] }, "user-1");
   assert.equal(bookings[0].endTime, bookings[1].startTime);
-  assert.equal(bookings[1].endTime, `${day}T17:00:00.000Z`);
+  assert.equal(bookings[1].endTime, `${day}T12:00:00.000Z`);
 });
 
 test("preserves the single booking response and reminder schedule", async () => {
@@ -215,4 +221,57 @@ test("returns each range's saved employee details immediately for a batch", asyn
   }, "user-1");
   assertEmployeeDetails(bookings[0], employeeDetails);
   assertEmployeeDetails(bookings[1], otherDetails);
+});
+
+test("Book Now uses the SQL clock and can span adjacent hour fragments", async () => {
+  const now = new Date(`${day}T08:57:00+07:00`);
+  const { createSingle, savedBookings, savedEmails } = fixture({ now });
+  const result = await createSingle(booking("now", "08:00:00", "09:02:00", { mode: "book-now" }), "user-1");
+  assert.equal(result.booking.startTime, now.toISOString());
+  assert.equal(result.booking.notificationEligibility, "confirmation-only");
+  assert.equal(result.status, "skipped");
+  assert.equal(savedBookings.length, 1);
+  assert.deepEqual(savedEmails, []);
+});
+
+test("rejects stale and insufficient ranges and preserves batch atomicity", async () => {
+  const now = new Date(`${day}T08:57:01+07:00`);
+  const { createSingle, createBatch, savedBookings } = fixture({ now });
+  await assert.rejects(createSingle(booking("past", "08:00:00", "09:00:00"), "user-1"), { code: "stale-booking-time" });
+  await assert.rejects(createSingle(booking("short", "08:00:00", "09:02:00", { mode: "book-now" }), "user-1"), { code: "insufficient-booking-duration" });
+  await assert.rejects(createSingle(booking("stale", "08:00:00", "10:00:00", {
+    mode: "book-now", latestStartTime: `${day}T08:57:01+07:00`,
+  }), "user-1"), { code: "stale-booking-time" });
+  await assert.rejects(createBatch({ bookings: [booking("short", "09:30:00", "09:49:59"), second] }, "user-1"), { code: "insufficient-booking-duration" });
+  assert.deepEqual(savedBookings, []);
+});
+
+test("availability subtracts committed occupied intervals and partial room closures", async () => {
+  const time = h => new Date(`${day}T${h}+07:00`);
+  const { listAvailability } = fixture({
+    now: time("08:30:00"),
+    room: { IsClosed: true, ClosureStartTime: 11, ClosureEndTime: 12 },
+    occupied: [{ StartTime: time("08:00:00"), EndTime: time("08:42:00") }, { StartTime: time("10:00:00"), EndTime: time("10:30:00") }],
+    minimums: { advanceMinutes: 25, bookNowMinutes: 7 },
+  });
+  const result = await listAvailability("room-1", day);
+  assert.deepEqual(result.minimums, { advanceMinutes: 25, bookNowMinutes: 7 });
+  assert.equal(result.serverTime, time("08:30:00").toISOString());
+  assert.deepEqual(result.freeIntervals, [["08:42:00","10:00:00"],["10:30:00","11:00:00"],["12:00:00","19:00:00"]].map(([start,end]) => ({
+    startTime: time(start).toISOString(), endTime: time(end).toISOString(),
+  })));
+});
+
+test("uses configured minimums and skips reminders at the exact 15-minute boundary", async () => {
+  assert.deepEqual(bookingMinimums(), { advanceMinutes: 20, bookNowMinutes: 5 });
+  const minimums = bookingMinimums({ BOOKING_MIN_ADVANCE_MINUTES: "25", BOOKING_MIN_BOOK_NOW_MINUTES: "7" });
+  assert.deepEqual(minimums, { advanceMinutes: 25, bookNowMinutes: 7 });
+  assert.throws(() => bookingMinimums({ BOOKING_MIN_BOOK_NOW_MINUTES: "0" }), /BOOKING_MIN_BOOK_NOW_MINUTES/);
+  const now = new Date(`${day}T07:45:00+07:00`);
+  const { createSingle, savedEmails } = fixture({ now, minimums });
+  const result = await createSingle(booking("boundary", "08:00:00", "08:25:00"), "user-1");
+  assert.equal(result.booking.notificationEligibility, "confirmation-only");
+  assert.equal(result.scheduledAt, null);
+  assert.deepEqual(savedEmails, []);
+  await assert.rejects(createSingle(booking("short", "08:00:00", "08:24:00"), "user-1"), { code: "insufficient-booking-duration" });
 });

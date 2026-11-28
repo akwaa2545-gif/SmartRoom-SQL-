@@ -23,6 +23,12 @@ npm run dev:portable-local
 
 Open `http://127.0.0.1:3000`. Vite validates the API URL and restricts browser data connections to the dev server, Portable API, and Auth emulator. The API's `/health` endpoint checks process availability. Open the Dashboard with a fixture room to verify local Auth and SQL together. The mail stub can look up `fixture@yageo.com` and discards outgoing mail. Legacy callable-only actions are unavailable in this profile.
 
+### Portable flexible booking
+
+- The authenticated `GET /api/bookings/availability?roomId=...&date=YYYY-MM-DD` returns SQL server time, the configured minimums, and free half-open intervals for that room and Bangkok date. The intervals start no earlier than the server's current time.
+- For both booking create routes, pass an ISO start and end with a UTC offset. Advance bookings use the default `mode: "advance"`. For `mode: "book-now"`, `startTime` is the earliest acceptable start on the selected Bangkok date and SQL resolves the actual start. Optional `latestStartTime` is an exclusive bound for rejecting a selection that has crossed a slot boundary. Send adjacent free fragments as one continuous reservation. Each range in a batch must qualify independently, and all ranges commit together.
+- Set `BOOKING_MIN_ADVANCE_MINUTES` or `BOOKING_MIN_BOOK_NOW_MINUTES` in the API process environment to override the defaults of 20 and 5 minutes. New bookings starting within 15 minutes return `confirmation-only` eligibility and do not queue a reminder. Other new bookings retain the 15-minute reminder. This API change enables no new confirmation delivery channel.
+
 ## First-time setup
 
 1. Install Node.js 20 LTS on the PC.

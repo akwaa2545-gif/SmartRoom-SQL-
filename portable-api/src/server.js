@@ -10,6 +10,7 @@ const sql = require("mssql");
 const { getConfig } = require("./config");
 const { createHealthResponse } = require("./health");
 const { createSqlBookingService } = require("./booking-creation");
+const { bookingMinimums } = require("./booking-availability");
 const { createSqlBookingManagementService, encodeBookingVersion } = require("./booking-management");
 const { createNotificationQueueClaims } = require("./notification-queue");
 const { createSqlAdminBookingService } = require("./admin-booking");
@@ -63,7 +64,8 @@ const adminUsers = createSqlAdminUserService({ sql, pool });
 const {
   createSingle: createSqlBooking,
   createBatch: createSqlBookingBatch,
-} = createSqlBookingService({ sql, pool, yageoDomain: config.yageoDomain });
+  listAvailability: listSqlBookingAvailability,
+} = createSqlBookingService({ sql, pool, yageoDomain: config.yageoDomain, minimums: bookingMinimums(process.env) });
 const manageSqlBooking = createSqlBookingManagementService({ sql, pool, lockBooking: acquireBookingTransactionLock });
 const { claimDueVerificationEmails, claimBookingManagementNotification } = createNotificationQueueClaims({ sql, pool });
 const mutateSqlAdminBooking = createSqlAdminBookingService({
@@ -1738,6 +1740,8 @@ async function queueOrSendBookingEmail(input, requesterUid) {
       "email-mismatch",
       "Verification email must match the booking email.",
     );
+  if (booking.verificationEmailStatus === "skipped")
+    return { bookingId, status: "skipped" };
   const windowState = getCheckInWindowState(booking);
   if (windowState.state === "invalid")
     throw new ApiError(
@@ -2974,6 +2978,13 @@ const requestHandler = async (request, response) => {
           url.searchParams.get("page"),
           url.searchParams.get("audience"),
         ),
+      });
+    }
+    if (request.method === "GET" && url.pathname === "/api/bookings/availability") {
+      await requireFirebaseUser(request);
+      return json(response, 200, {
+        success: true,
+        data: await listSqlBookingAvailability(url.searchParams.get("roomId"), url.searchParams.get("date")),
       });
     }
     if (request.method === "GET" && url.pathname === "/api/bookings") {

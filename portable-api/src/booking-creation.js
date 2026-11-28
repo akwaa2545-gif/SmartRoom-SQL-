@@ -9,9 +9,19 @@ const {
   parseBookingTime,
   requiredText,
 } = require("./core");
+const { bookingMinimums, parseBangkokBookingDate, roomSchedule, freeBookingIntervals,
+  readBookingClock, BLOCKING_BOOKING_STATUSES, MINUTE_MS } = require("./booking-availability");
 
 const MAX_BATCH_BOOKINGS = 24;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+function parseReservationTime(value, name) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) {
+    throw new ApiError(400, "invalid-booking-time", `${name} must include a valid ISO date-time and UTC offset.`);
+  }
+  parseBangkokBookingDate(value.slice(0, 10));
+  return parseBookingTime(value, name);
+}
 
 function parseBooking(input, yageoDomain) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
@@ -43,17 +53,16 @@ function parseBooking(input, yageoDomain) {
     "email-department",
     200,
   );
-  const startTime = parseBookingTime(input.startTime, "startTime");
-  const endTime = parseBookingTime(input.endTime, "endTime");
+  const startTime = parseReservationTime(input.startTime, "startTime");
+  const endTime = parseReservationTime(input.endTime, "endTime");
   if (endTime <= startTime)
     throw new ApiError(400, "invalid-booking-time", "Booking time is invalid.");
-  const bookingWindow = getCheckInWindowState({ startTime, endTime });
-  if (bookingWindow.state === "invalid" || bookingWindow.state === "expired")
-    throw new ApiError(
-      412,
-      "invalid-booking-time",
-      "Booking time is no longer available.",
-    );
+  const mode = input.mode ?? "advance";
+  if (mode !== "advance" && mode !== "book-now")
+    throw new ApiError(400, "invalid-booking-mode", "Choose advance or book-now.");
+  const latestStartTime = input.latestStartTime === undefined ? null : parseReservationTime(input.latestStartTime, "latestStartTime");
+  if (latestStartTime && (mode !== "book-now" || latestStartTime <= startTime || latestStartTime > endTime))
+    throw new ApiError(400, "invalid-booking-time", "The latest Book Now start is invalid.");
   return {
     id,
     roomId,
@@ -68,9 +77,34 @@ function parseBooking(input, yageoDomain) {
     emailDepartment,
     startTime,
     endTime,
-    scheduledAt: bookingWindow.window.opensAt,
-    closesAt: bookingWindow.window.closesAt,
+    mode,
+    latestStartTime,
   };
+}
+
+function resolveBooking(booking, schedule, now, minimums) {
+  const isBookNow = booking.mode === "book-now";
+  if (isBookNow
+    ? now < booking.startTime || now >= booking.endTime ||
+      (booking.latestStartTime && now >= booking.latestStartTime) ||
+      +currentBangkokDayStart(now) !== +currentBangkokDayStart(booking.startTime)
+    : booking.startTime <= now) {
+    throw new ApiError(409, "stale-booking-time", "The requested start has changed. Refresh availability and try again.");
+  }
+  const startTime = isBookNow ? now : booking.startTime;
+  const { endTime } = booking;
+  if (+startTime < schedule.open || +endTime > schedule.close)
+    throw new ApiError(400, "outside-booking-hours", "Choose times between 07:00 and 19:00 Bangkok time.");
+  const closure = schedule.closure;
+  if (closure && +startTime < closure.end && +endTime > closure.start)
+    throw new ApiError(409, "booking-room-closed", "The room is closed during the selected time.");
+  const minimum = isBookNow ? minimums.bookNowMinutes : minimums.advanceMinutes;
+  if (+endTime - +startTime < minimum * MINUTE_MS)
+    throw new ApiError(422, "insufficient-booking-duration", `This reservation requires at least ${minimum} minutes.`);
+
+  const { window } = getCheckInWindowState({ startTime }, +now);
+  const scheduledAt = window.opensAt > now ? window.opensAt : null;
+  return { ...booking, startTime, scheduledAt, opensAt: window.opensAt, closesAt: window.closesAt };
 }
 
 function parseBatch(input, yageoDomain) {
@@ -125,6 +159,8 @@ function bookingResponse(booking) {
     startTime: booking.startTime.toISOString(),
     endTime: booking.endTime.toISOString(),
     createdAt: booking.createdAt.toISOString(),
+    verificationEmailScheduledAt: booking.verificationEmailScheduledAt?.toISOString() ?? null,
+    notificationEligibility: booking.verificationEmailStatus === "queued" ? "confirmation-and-reminder" : "confirmation-only",
     canCancel: true,
   };
 }
@@ -171,9 +207,7 @@ async function assertBookingSlotAvailable(sql, transaction, { roomId, startTime,
     .query(`SELECT TOP 1 Id FROM dbo.Bookings WITH (UPDLOCK, HOLDLOCK)
       WHERE RoomId = @roomId
         AND (@excludeId IS NULL OR Id <> @excludeId)
-        AND Status NOT IN (N'REJECTED', N'NO_SHOW')
-        AND NOT (@excludeId IS NULL AND Status = N'CONFIRMED' AND ActualStartTime IS NULL
-          AND ActualEndTime IS NULL AND DATEADD(minute, 15, StartTime) < SYSUTCDATETIME())
+        AND ${BLOCKING_BOOKING_STATUSES}
         AND StartTime < @endTime AND EndTime > @startTime;`);
   if (overlap.recordset.length)
     throw new ApiError(409, "booking-conflict", "This room is already booked for the selected time.");
@@ -195,6 +229,7 @@ async function writeBooking(sql, transaction, booking, requesterUid) {
     startTime,
     endTime,
     scheduledAt,
+    opensAt,
     closesAt,
   } = booking;
   await assertBookingSlotAvailable(sql, transaction, booking);
@@ -215,40 +250,52 @@ async function writeBooking(sql, transaction, booking, requesterUid) {
     .input("startTime", sql.DateTime2, startTime)
     .input("endTime", sql.DateTime2, endTime)
     .input("scheduledAt", sql.DateTime2, scheduledAt)
+    .input("openedAt", sql.DateTime2, opensAt)
     .input("closedAt", sql.DateTime2, closesAt)
+    .input("emailStatus", sql.NVarChar(20), scheduledAt ? "queued" : "skipped")
     .query(`INSERT INTO dbo.Bookings (Id, RoomId, Title, Organizer, Department, EmployeeId, DeskNumber, Email, EmailDisplayName, EmailJobTitle, EmailDepartment, CreatedByUid, StartTime, EndTime, VerificationEmailStatus, VerificationEmailScheduledAt, VerificationWindowOpenedAt, VerificationWindowClosedAt, VerificationTokenHash, VerificationTokenCreatedAt, VerificationTokenExpiresAt)
       OUTPUT inserted.Id AS id, inserted.RoomId AS roomId, inserted.Title AS title, inserted.Organizer AS organizer,
         inserted.Department AS department, inserted.EmployeeId AS employeeId, inserted.DeskNumber AS deskNumber,
         inserted.Email AS email, inserted.EmailDisplayName AS emailDisplayName, inserted.EmailJobTitle AS emailJobTitle,
         inserted.EmailDepartment AS emailDepartment, inserted.StartTime AS startTime, inserted.EndTime AS endTime,
         inserted.CreatedAt AS createdAt, inserted.Status AS status, inserted.VerificationEmailStatus AS verificationEmailStatus,
+        inserted.VerificationEmailScheduledAt AS verificationEmailScheduledAt,
         LOWER(CONVERT(char(16), inserted.BookingVersion, 2)) AS bookingVersion
-      VALUES (@id, @roomId, @title, @organizer, @department, @employeeId, @deskNumber, @email, @displayName, @jobTitle, @emailDepartment, @createdByUid, @startTime, @endTime, N'queued', @scheduledAt, @scheduledAt, @closedAt, NULL, NULL, NULL);`);
-  await transaction
-    .request()
-    .input("bookingId", sql.NVarChar(128), id)
-    .input("scheduledAt", sql.DateTime2, scheduledAt)
-    .query(`INSERT INTO dbo.EmailQueue (BookingId, ScheduledAt, Status)
-      VALUES (@bookingId, @scheduledAt, N'queued');`);
+      VALUES (@id, @roomId, @title, @organizer, @department, @employeeId, @deskNumber, @email, @displayName, @jobTitle, @emailDepartment, @createdByUid, @startTime, @endTime, @emailStatus, @scheduledAt, @openedAt, @closedAt, NULL, NULL, NULL);`);
+  if (scheduledAt) {
+    await transaction.request()
+      .input("bookingId", sql.NVarChar(128), id)
+      .input("scheduledAt", sql.DateTime2, scheduledAt)
+      .query(`INSERT INTO dbo.EmailQueue (BookingId, ScheduledAt, Status)
+        VALUES (@bookingId, @scheduledAt, N'queued');`);
+  }
   return bookingResponse(saved.recordset[0]);
 }
 
-function createSqlBookingService({ sql, pool, yageoDomain }) {
-  async function writeBookings(bookings, requesterUid) {
+function createSqlBookingService({ sql, pool, yageoDomain, minimums = bookingMinimums() }) {
+  async function inTransaction(work) {
     const transaction = new sql.Transaction(await pool.connect());
     await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
     try {
-      await lockBookingRoom(sql, transaction, bookings[0].roomId);
-      const savedBookings = [];
-      for (const booking of bookings) {
-        savedBookings.push(await writeBooking(sql, transaction, booking, requesterUid));
-      }
+      const result = await work(transaction);
       await transaction.commit();
-      return savedBookings;
+      return result;
     } catch (cause) {
       await transaction.rollback().catch(() => undefined);
       throw cause;
     }
+  }
+
+  function writeBookings(bookings, requesterUid) {
+    return inTransaction(async transaction => {
+      const room = await lockBookingRoom(sql, transaction, bookings[0].roomId);
+      const now = await readBookingClock(transaction);
+      const schedule = roomSchedule(room, currentBangkokDayStart(bookings[0].startTime));
+      const resolved = bookings.map(booking => resolveBooking(booking, schedule, now, minimums));
+      const saved = [];
+      for (const booking of resolved) saved.push(await writeBooking(sql, transaction, booking, requesterUid));
+      return saved;
+    });
   }
 
   return {
@@ -257,14 +304,39 @@ function createSqlBookingService({ sql, pool, yageoDomain }) {
       const [savedBooking] = await writeBookings([booking], requesterUid);
       return {
         booking: savedBooking,
-        status: "queued",
-        scheduledAt: booking.scheduledAt.toISOString(),
+        status: savedBooking.verificationEmailStatus,
+        scheduledAt: savedBooking.verificationEmailScheduledAt,
       };
     },
 
     async createBatch(input, requesterUid) {
       const bookings = parseBatch(input, yageoDomain);
       return { bookings: await writeBookings(bookings, requesterUid) };
+    },
+
+    async listAvailability(value, date) {
+      const roomId = assertBookingId(value);
+      const dayStart = parseBangkokBookingDate(date);
+      return inTransaction(async transaction => {
+        const { recordset: [room] } = await transaction.request().input("roomId", sql.NVarChar(128), roomId)
+          .query(`SELECT Id, IsClosed, ClosureStartDate, ClosureEndDate, ClosureStartTime, ClosureEndTime
+            FROM dbo.Rooms WHERE Id = @roomId;`);
+        if (!room) throw new ApiError(404, "room-not-found", "The selected room does not exist.");
+        const schedule = roomSchedule(room, dayStart);
+        const { recordset: occupied } = await transaction.request()
+          .input("roomId", sql.NVarChar(128), roomId)
+          .input("open", sql.DateTime2, new Date(schedule.open))
+          .input("close", sql.DateTime2, new Date(schedule.close))
+          .query(`SELECT StartTime, EndTime FROM dbo.Bookings
+            WHERE RoomId = @roomId AND ${BLOCKING_BOOKING_STATUSES} AND StartTime < @close AND EndTime > @open;`);
+        const now = await readBookingClock(transaction);
+        return {
+          roomId, date, serverTime: now.toISOString(), minimums,
+          freeIntervals: freeBookingIntervals(schedule, occupied, now).map(({ startTime, endTime }) => ({
+            startTime: startTime.toISOString(), endTime: endTime.toISOString(),
+          })),
+        };
+      });
     },
   };
 }
