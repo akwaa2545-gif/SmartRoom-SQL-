@@ -11,6 +11,7 @@ const {
 } = require("./core");
 const { bookingMinimums, parseBangkokBookingDate, roomSchedule, freeBookingIntervals,
   readBookingClock, BLOCKING_BOOKING_STATUSES, MINUTE_MS } = require("./booking-availability");
+const { CONFIRMATION, bookingNotificationEventId, notificationLanguage } = require("./teams-booking-notifications");
 
 const MAX_BATCH_BOOKINGS = 24;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -79,6 +80,7 @@ function parseBooking(input, yageoDomain) {
     endTime,
     mode,
     latestStartTime,
+    notificationLanguage: notificationLanguage(input.notificationLanguage),
   };
 }
 
@@ -272,7 +274,7 @@ async function writeBooking(sql, transaction, booking, requesterUid) {
   return bookingResponse(saved.recordset[0]);
 }
 
-function createSqlBookingService({ sql, pool, yageoDomain, minimums = bookingMinimums() }) {
+function createSqlBookingService({ sql, pool, yageoDomain, minimums = bookingMinimums(), prepareLocalNotifications = false }) {
   async function inTransaction(work) {
     const transaction = new sql.Transaction(await pool.connect());
     await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
@@ -293,7 +295,17 @@ function createSqlBookingService({ sql, pool, yageoDomain, minimums = bookingMin
       const schedule = roomSchedule(room, currentBangkokDayStart(bookings[0].startTime));
       const resolved = bookings.map(booking => resolveBooking(booking, schedule, now, minimums));
       const saved = [];
-      for (const booking of resolved) saved.push(await writeBooking(sql, transaction, booking, requesterUid));
+      for (const booking of resolved) {
+        saved.push(await writeBooking(sql, transaction, booking, requesterUid));
+        if (prepareLocalNotifications) {
+          await transaction.request()
+            .input("eventId", sql.NVarChar(90), bookingNotificationEventId(CONFIRMATION, booking.id))
+            .input("bookingId", sql.NVarChar(128), booking.id)
+            .input("language", sql.NVarChar(5), booking.notificationLanguage)
+            .query(`INSERT INTO dbo.BookingNotificationEvents (EventId, BookingId, EventType, Language, Status)
+              VALUES (@eventId, @bookingId, N'booking_confirmation', @language, N'queued');`);
+        }
+      }
       return saved;
     });
   }

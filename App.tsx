@@ -2015,7 +2015,7 @@ const SmartRoomApplication: React.FC = () => {
         if (isPortable) {
           const serialized = newBookings.map((booking, index) => {
             const { mode, latestStartTime } = ranges[index];
-            return serializeBookingFields({ ...booking, mode, latestStartTime });
+            return { ...serializeBookingFields({ ...booking, mode, latestStartTime }), notificationLanguage: language };
           });
           const saved = serialized.length === 1
             ? [(await createPortableBooking(serialized[0])).booking]

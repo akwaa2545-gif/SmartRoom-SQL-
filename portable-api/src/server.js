@@ -13,6 +13,8 @@ const { createSqlBookingService } = require("./booking-creation");
 const { bookingMinimums } = require("./booking-availability");
 const { createSqlBookingManagementService, encodeBookingVersion } = require("./booking-management");
 const { createNotificationQueueClaims } = require("./notification-queue");
+const { createLocalBookingNotificationQueue } = require("./local-booking-notification-queue");
+const { buildTeamsBookingNotification, sendLocalTeamsPreview } = require("./teams-booking-notifications");
 const { createSqlAdminBookingService } = require("./admin-booking");
 const { archiveExpiredSqlBooking } = require("./booking-archive");
 const { ADMIN_DELETION_REASON, bookingIsNotDeleted, deleteSqlBooking } = require("./booking-deletion");
@@ -65,9 +67,15 @@ const {
   createSingle: createSqlBooking,
   createBatch: createSqlBookingBatch,
   listAvailability: listSqlBookingAvailability,
-} = createSqlBookingService({ sql, pool, yageoDomain: config.yageoDomain, minimums: bookingMinimums(process.env) });
+} = createSqlBookingService({
+  sql, pool, yageoDomain: config.yageoDomain, minimums: bookingMinimums(process.env),
+  prepareLocalNotifications: localMode,
+});
 const manageSqlBooking = createSqlBookingManagementService({ sql, pool, lockBooking: acquireBookingTransactionLock });
 const { claimDueVerificationEmails, claimBookingManagementNotification } = createNotificationQueueClaims({ sql, pool });
+const localBookingNotifications = localMode
+  ? createLocalBookingNotificationQueue({ sql, pool, send: sendBookingNotificationPreview })
+  : null;
 const mutateSqlAdminBooking = createSqlAdminBookingService({
   sql, pool, yageoDomain: config.yageoDomain, lockBooking: acquireBookingTransactionLock,
 });
@@ -1328,6 +1336,22 @@ function buildBookingFlowPayload({
   };
 }
 
+async function sendBookingNotificationPreview(type, booking, language) {
+  const { eventId, cancellation, subject, message, teams, teamsCard } =
+    buildTeamsBookingNotification(type, booking, language);
+  const payload = buildBookingFlowPayload({
+    email: assertYageoEmail(booking.email, config.yageoDomain),
+    bookingId: booking.id,
+    booking,
+    subject,
+    message,
+    notificationType: type,
+    teams: { ...buildBookingNotificationFields(booking.id, booking, config.appBaseUrl), ...teams },
+    teamsCard,
+  });
+  await sendLocalTeamsPreview({ ...payload, eventId, teamsCancellation: cancellation });
+}
+
 function buildReminderMessage(bookingId, booking, appUrl) {
   const fields = buildBookingNotificationFields(bookingId, booking, appUrl);
   const title = escapeHtml(fields.title);
@@ -1610,16 +1634,32 @@ async function claimImmediateVerificationEmail(bookingId) {
     );
 }
 
-async function loadSqlBooking(bookingId) {
-  const connection = await pool.connect();
+async function loadSqlBooking(bookingId, transaction) {
+  const connection = transaction ?? await pool.connect();
   const result = await connection
     .request()
     .input("bookingId", sql.NVarChar(128), bookingId)
-    .query(`SELECT TOP 1 b.*, r.Name AS RoomName
+    .query(`SELECT TOP 1 b.*, r.Name AS RoomName, r.RoomType, r.Capacity
       FROM dbo.Bookings AS b
       LEFT JOIN dbo.Rooms AS r ON r.Id = b.RoomId
       WHERE b.Id = @bookingId AND ${bookingIsNotDeleted("b.Id")};`);
-  return sqlBookingFromRecord(result.recordset[0]);
+  const record = result.recordset[0];
+  return record ? { ...sqlBookingFromRecord(record), roomType: record.RoomType, capacity: record.Capacity } : null;
+}
+
+async function withConfirmationBooking(bookingId, deliver) {
+  const transaction = new sql.Transaction(await pool.connect());
+  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try {
+    await acquireBookingTransactionLock(transaction, bookingId);
+    const booking = await loadSqlBooking(bookingId, transaction);
+    const eligible = booking?.status === "CONFIRMED" && !booking.actualEndTime && booking.endTime > new Date();
+    await deliver(eligible ? booking : null);
+    await transaction.commit();
+  } catch (cause) {
+    await transaction.rollback().catch(() => undefined);
+    throw cause;
+  }
 }
 
 async function deliverSqlBookingEmail(bookingId, booking) {
@@ -1648,17 +1688,15 @@ async function deliverSqlBookingEmail(bookingId, booking) {
         "Booking no longer exists or is no longer eligible for verification email.",
       );
     }
-    await callFlow(
-      config.emailFlowUrl,
-      buildBookingFlowPayload({
-        email,
-        bookingId,
-        booking,
-        subject,
-        message,
-      }),
-      "email",
-    );
+    if (localBookingNotifications) {
+      await localBookingNotifications.deliverReminder(await loadSqlBooking(bookingId, transaction));
+    } else {
+      await callFlow(
+        config.emailFlowUrl,
+        buildBookingFlowPayload({ email, bookingId, booking, subject, message }),
+        "email",
+      );
+    }
   } catch (cause) {
     const errorMessage =
       cause instanceof Error ? cause.message : "Email delivery failed.";
@@ -3127,6 +3165,20 @@ server.listen(config.port, config.listenHost, () =>
 );
 void maintainSqlBookingHistory();
 setInterval(maintainSqlBookingHistory, 60_000).unref();
+if (localBookingNotifications) {
+  let processing = false;
+  setInterval(async () => {
+    if (processing) return;
+    processing = true;
+    try {
+      await localBookingNotifications.processConfirmation(withConfirmationBooking);
+    } catch (cause) {
+      console.error("Local booking confirmation processing failed", { message: cause.message });
+    } finally {
+      processing = false;
+    }
+  }, 5_000).unref();
+}
 setInterval(() => {
   processBookingManagementNotifications().catch(cause => {
     console.error("Booking management notification processing failed", { message: cause.message });

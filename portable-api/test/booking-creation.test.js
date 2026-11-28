@@ -20,10 +20,11 @@ function booking(id, start, end, fields = {}) {
   };
 }
 
-function fixture({ conflictAt, queueFailureAt, now = new Date(`${day}T07:00:00+07:00`), room = {}, occupied = [], minimums } = {}) {
+function fixture({ conflictAt, queueFailureAt, now = new Date(`${day}T07:00:00+07:00`), room = {}, occupied = [], minimums, prepareLocalNotifications } = {}) {
   const events = [];
   const savedBookings = [];
   const savedEmails = [];
+  const savedConfirmations = [];
   const pool = { async connect() { return this; } };
   const sql = {
     ISOLATION_LEVEL: { SERIALIZABLE: "serializable" },
@@ -34,6 +35,7 @@ function fixture({ conflictAt, queueFailureAt, now = new Date(`${day}T07:00:00+0
         assert.equal(connection, pool);
         this.bookings = [];
         this.emails = [];
+        this.confirmations = [];
       }
       async begin(isolation) {
         events.push(isolation);
@@ -90,6 +92,11 @@ function fixture({ conflictAt, queueFailureAt, now = new Date(`${day}T07:00:00+0
                 verificationEmailScheduledAt: fields.scheduledAt,
               }] };
             }
+            if (command.includes("INSERT INTO dbo.BookingNotificationEvents")) {
+              events.push(`confirmation:${fields.bookingId}`);
+              transaction.confirmations.push(fields);
+              return {};
+            }
             assert.match(command, /INSERT INTO dbo\.EmailQueue/);
             events.push(`email:${fields.bookingId}`);
             if (fields.bookingId === queueFailureAt) throw new Error("Queue insert failed");
@@ -102,6 +109,7 @@ function fixture({ conflictAt, queueFailureAt, now = new Date(`${day}T07:00:00+0
         events.push("commit");
         savedBookings.push(...this.bookings);
         savedEmails.push(...this.emails);
+        savedConfirmations.push(...this.confirmations);
       }
       async rollback() {
         events.push("rollback");
@@ -111,15 +119,35 @@ function fixture({ conflictAt, queueFailureAt, now = new Date(`${day}T07:00:00+0
     },
   };
   return {
-    ...createSqlBookingService({ sql, pool, yageoDomain: "yageo.com", minimums }),
+    ...createSqlBookingService({ sql, pool, yageoDomain: "yageo.com", minimums, prepareLocalNotifications }),
     events,
     savedBookings,
     savedEmails,
+    savedConfirmations,
   };
 }
 
 const first = booking("first", "08:00:00", "09:00:00");
 const second = booking("second", "10:00:00", "11:00:00");
+
+test("local confirmation events commit with each booking, including confirmation-only reservations", async () => {
+  const { createBatch, savedConfirmations, savedEmails } = fixture({ prepareLocalNotifications: true });
+  const near = booking("near", "07:10:00", "07:35:00", { notificationLanguage: "ja-JP" });
+  await createBatch({ bookings: [near, second] }, "user-1");
+  assert.deepEqual(savedConfirmations.map(({ bookingId, language }) => [bookingId, language]), [
+    ["near", "ja-JP"], ["second", "en"],
+  ]);
+  assert.ok(savedConfirmations.every(({ eventId }) => /^booking_confirmation:[a-f0-9]{64}$/.test(eventId)));
+  assert.equal(new Set(savedConfirmations.map(({ eventId }) => eventId)).size, 2);
+  assert.deepEqual(savedEmails, ["second"]);
+});
+
+test("local confirmation events remain invisible when a later range rolls back", async () => {
+  const { createBatch, savedConfirmations, events } = fixture({ prepareLocalNotifications: true, conflictAt: 1 });
+  await assert.rejects(createBatch({ bookings: [first, second] }, "user-1"), { code: "booking-conflict" });
+  assert.ok(events.includes("confirmation:first"));
+  assert.deepEqual(savedConfirmations, []);
+});
 
 test("commits the booking and reminder rows for all ranges in one transaction", async () => {
   const { createBatch, events, savedBookings, savedEmails } = fixture();

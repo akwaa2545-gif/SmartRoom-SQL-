@@ -1,0 +1,76 @@
+const { CONFIRMATION, REMINDER, bookingNotificationEventId } = require("./teams-booking-notifications");
+
+function createLocalBookingNotificationQueue({ sql, pool, send }) {
+  async function finish(eventId, state) {
+    const connection = await pool.connect();
+    await connection.request()
+      .input("eventId", sql.NVarChar(90), eventId)
+      .input("state", sql.NVarChar(16), state)
+      .query(`UPDATE dbo.BookingNotificationEvents SET Status = @state, CompletedAt = SYSUTCDATETIME()
+        WHERE EventId = @eventId AND Status = N'processing';`);
+  }
+
+  async function deliver(type, booking, eventId, language) {
+    if (!booking) return finish(eventId, "cancelled");
+    try {
+      await send(type, booking, language);
+    } catch (cause) {
+      // A timed-out or interrupted request may already have reached the stub.
+      await finish(eventId, "uncertain");
+      throw cause;
+    }
+    await finish(eventId, "accepted");
+  }
+
+  return {
+    async processConfirmation(withEligibleBooking) {
+      const transaction = new sql.Transaction(await pool.connect());
+      await transaction.begin(sql.ISOLATION_LEVEL.REPEATABLE_READ);
+      let event;
+      try {
+        const { recordset } = await transaction.request().query(`
+          UPDATE dbo.BookingNotificationEvents SET Status = N'uncertain', CompletedAt = SYSUTCDATETIME()
+          WHERE Status = N'processing' AND ClaimedAt < DATEADD(minute, -10, SYSUTCDATETIME());
+          ;WITH nextEvent AS (
+            SELECT TOP 1 * FROM dbo.BookingNotificationEvents WITH (UPDLOCK, READPAST, ROWLOCK)
+            WHERE Status = N'queued' AND EventType = N'booking_confirmation' ORDER BY CreatedAt, EventId
+          )
+          UPDATE nextEvent SET Status = N'processing', ClaimedAt = SYSUTCDATETIME()
+            OUTPUT inserted.EventId, inserted.BookingId, inserted.Language;`);
+        event = recordset[0];
+        await transaction.commit();
+      } catch (cause) {
+        await transaction.rollback().catch(() => undefined);
+        throw cause;
+      }
+      if (event) {
+        await withEligibleBooking(event.BookingId, booking =>
+          deliver(CONFIRMATION, booking, event.EventId, event.Language));
+      }
+    },
+
+    async deliverReminder(booking) {
+      const eventId = bookingNotificationEventId(REMINDER, booking.id);
+      const connection = await pool.connect();
+      // The caller holds the booking action lock. Claim the stable event in a
+      // separate, committed statement before calling the stub.
+      const { recordset: [event] } = await connection.request()
+        .input("eventId", sql.NVarChar(90), eventId)
+        .input("bookingId", sql.NVarChar(128), booking.id)
+        .query(`IF NOT EXISTS (SELECT 1 FROM dbo.BookingNotificationEvents WHERE EventId = @eventId)
+          BEGIN
+            INSERT INTO dbo.BookingNotificationEvents (EventId, BookingId, EventType, Language, Status, ClaimedAt)
+              OUTPUT inserted.Status, inserted.Language, CONVERT(bit, 1) AS Claimed
+              SELECT @eventId, @bookingId, N'booking_reminder', COALESCE((
+                SELECT Language FROM dbo.BookingNotificationEvents
+                WHERE BookingId = @bookingId AND EventType = N'booking_confirmation'
+              ), N'en'), N'processing', SYSUTCDATETIME();
+          END
+          ELSE SELECT Status, Language, CONVERT(bit, 0) AS Claimed FROM dbo.BookingNotificationEvents WHERE EventId = @eventId;`);
+      if (event.Claimed) await deliver(REMINDER, booking, eventId, event.Language);
+      else if (event.Status !== "accepted") throw new Error("The local reminder already has an unresolved delivery.");
+    },
+  };
+}
+
+module.exports = { createLocalBookingNotificationQueue };
