@@ -6,7 +6,6 @@ const path = require("node:path");
 const localMode = process.argv.includes("--local");
 const localConfig = localMode ? require("./local-config").getLocalConfig() : null;
 const admin = require("firebase-admin");
-const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const sql = require("mssql");
 const { getConfig } = require("./config");
 const { createHealthResponse } = require("./health");
@@ -14,6 +13,7 @@ const { createSqlBookingService } = require("./booking-creation");
 const { createSqlAdminBookingService } = require("./admin-booking");
 const { archiveExpiredSqlBooking } = require("./booking-archive");
 const { ADMIN_DELETION_REASON, bookingIsNotDeleted, deleteSqlBooking } = require("./booking-deletion");
+const { isVerificationToken, verifyBookingCredential, verifySqlBookingToken } = require("./booking-verification");
 const { createSqlAdminUserService } = require("./admin-users");
 const {
   currentBangkokMonth,
@@ -35,8 +35,6 @@ const {
   requiredText,
   optionalText,
   parseBookingTime,
-  createToken,
-  hashToken,
 } = require("./core");
 const {
   verifyPassword,
@@ -58,8 +56,6 @@ if (localMode) {
   );
   admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
 }
-const databaseId = localMode ? undefined : process.env.FIREBASE_DATABASE_ID;
-const db = databaseId ? getFirestore(databaseId) : getFirestore();
 const pool = new sql.ConnectionPool(config.sql);
 const adminUsers = createSqlAdminUserService({ sql, pool });
 const {
@@ -1724,82 +1720,6 @@ async function getSqlCancellationContext(bookingId, token) {
   };
 }
 
-async function deliverBookingEmail(bookingId, booking) {
-  const email = assertYageoEmail(booking.email, config.yageoDomain);
-  const subject = `[TOKIN Smart Room] แจ้งเตือนห้องประชุม - ${booking.title || booking.roomName || bookingId} ใกล้ถึงเวลาแล้ว!`;
-  const appUrl = config.appBaseUrl;
-  const message = buildReminderMessage(bookingId, booking, appUrl);
-  const payload = buildBookingFlowPayload({
-    email,
-    bookingId,
-    booking,
-    subject,
-    message,
-  });
-  try {
-    await callFlow(config.emailFlowUrl, payload, "email");
-  } catch (cause) {
-    try {
-      await db.collection("bookings").doc(bookingId).update({
-        verificationEmailStatus: "failed",
-        verificationEmailFailedAt: FieldValue.serverTimestamp(),
-      });
-    } catch (statusCause) {
-      console.error("Booking email failure status update failed.", {
-        bookingId,
-        message:
-          statusCause instanceof Error ? statusCause.message : "Unknown error",
-      });
-    }
-    await recordAuditBestEffort({
-      email,
-      subject,
-      status: "failed",
-      bookingId,
-      bookingTitle: booking.title || "",
-      roomId: booking.roomId || "",
-      roomName: booking.roomName || "",
-      errorCode: cause.code || "internal",
-      errorMessage: cause.message,
-    });
-    throw cause;
-  }
-  try {
-    await db.collection("bookings").doc(bookingId).update({
-      verificationEmailStatus: "sent",
-      verificationEmailSentAt: FieldValue.serverTimestamp(),
-    });
-  } catch (cause) {
-    console.error(
-      "Booking email was delivered but Firestore status update failed.",
-      {
-        bookingId,
-        message: cause instanceof Error ? cause.message : "Unknown error",
-      },
-    );
-    await recordAuditBestEffort({
-      email,
-      subject,
-      status: "successful",
-      bookingId,
-      bookingTitle: booking.title || "",
-      roomId: booking.roomId || "",
-      roomName: booking.roomName || "",
-    });
-    return { statusSyncPending: true };
-  }
-  await recordAuditBestEffort({
-    email,
-    subject,
-    status: "successful",
-    bookingId,
-    bookingTitle: booking.title || "",
-    roomId: booking.roomId || "",
-    roomName: booking.roomName || "",
-  });
-  return { statusSyncPending: false };
-}
-
 async function deliverSqlBookingEmail(bookingId, booking) {
   const email = assertYageoEmail(booking.email, config.yageoDomain);
   const subject = `[TOKIN Smart Room] แจ้งเตือนห้องประชุม - ${booking.title || booking.roomName || bookingId} ใกล้ถึงเวลาแล้ว!`;
@@ -3075,113 +2995,9 @@ async function processQueue() {
   }
 }
 
-async function verifyBookingToken(input) {
-  const bookingId =
-    typeof input.bookingId === "string" &&
-    /^[A-Za-z0-9_-]{1,128}$/.test(input.bookingId)
-      ? input.bookingId
-      : "";
-  const token = typeof input.token === "string" ? input.token : "";
-  if (!bookingId || !token)
-    throw new ApiError(
-      400,
-      "invalid-verification-link",
-      "Verification link is invalid.",
-    );
-  const ref = db.collection("bookings").doc(bookingId);
-  let result;
-  await db.runTransaction(async (transaction) => {
-    const snapshot = await transaction.get(ref);
-    if (!snapshot.exists)
-      throw new ApiError(
-        404,
-        "booking-not-found",
-        "Booking was not found or has already been released.",
-      );
-    const booking = snapshot.data() || {};
-    const suppliedHash = hashToken(token);
-    const activeHash =
-      typeof booking.verificationTokenHash === "string"
-        ? booking.verificationTokenHash
-        : "";
-    const usedHash =
-      typeof booking.verificationTokenUsedHash === "string"
-        ? booking.verificationTokenUsedHash
-        : "";
-    const matches = (value) =>
-      value.length === suppliedHash.length &&
-      value.length > 0 &&
-      require("node:crypto").timingSafeEqual(
-        Buffer.from(value, "hex"),
-        Buffer.from(suppliedHash, "hex"),
-      );
-    if (booking.status === "VERIFIED" || booking.actualStartTime) {
-      if (!matches(usedHash))
-        throw new ApiError(
-          403,
-          "invalid-verification-token",
-          "Verification link is invalid.",
-        );
-      result = { title: booking.title || "", alreadyVerified: true };
-      return;
-    }
-    const windowState = getCheckInWindowState(booking);
-    if (windowState.state === "too-early")
-      throw new ApiError(
-        412,
-        "check-in-not-available",
-        "Check-in is not available yet.",
-      );
-    if (windowState.state === "expired")
-      throw new ApiError(
-        410,
-        "check-in-expired",
-        "The check-in window has expired.",
-      );
-    if (!matches(activeHash)) {
-      throw new ApiError(
-        403,
-        "invalid-verification-token",
-        "Verification link is invalid.",
-      );
-    }
-    const expiresAt = toDate(booking.verificationTokenExpiresAt);
-    if (expiresAt && expiresAt.getTime() < Date.now())
-      throw new ApiError(
-        410,
-        "verification-token-expired",
-        "Verification link has expired.",
-      );
-    transaction.update(ref, {
-      status: "VERIFIED",
-      actualStartTime: FieldValue.serverTimestamp(),
-      verifiedAt: FieldValue.serverTimestamp(),
-      verificationTokenUsedHash: suppliedHash,
-      verificationTokenHash: FieldValue.delete(),
-      verificationTokenCreatedAt: FieldValue.delete(),
-      verificationTokenExpiresAt: FieldValue.delete(),
-      verifyUrl: FieldValue.delete(),
-    });
-    result = { title: booking.title || "", alreadyVerified: false };
-  });
-  return result;
-}
-
-function verificationTokenMatches(expectedHash, suppliedHash) {
-  if (
-    typeof expectedHash !== "string" ||
-    expectedHash.length !== suppliedHash.length
-  )
-    return false;
-  return crypto.timingSafeEqual(
-    Buffer.from(expectedHash, "utf8"),
-    Buffer.from(suppliedHash, "utf8"),
-  );
-}
-
 async function getSqlVerificationContext(bookingId, token) {
   const id = assertBookingId(bookingId);
-  if (typeof token !== "string" || !/^[A-Za-z0-9_-]{32,128}$/.test(token)) {
+  if (!isVerificationToken(token)) {
     throw new ApiError(
       401,
       "verification-token-required",
@@ -3189,31 +3005,8 @@ async function getSqlVerificationContext(bookingId, token) {
     );
   }
   const booking = await loadSqlBooking(id);
-  if (!booking) return null;
-  const suppliedHash = hashToken(token);
-  const expectedHash =
-    booking.status === "VERIFIED" || booking.actualStartTime
-      ? booking.verificationTokenUsedHash
-      : booking.verificationTokenHash;
-  if (!verificationTokenMatches(expectedHash, suppliedHash)) {
-    throw new ApiError(
-      403,
-      "invalid-verification-token",
-      "Verification link is invalid.",
-    );
-  }
-  const expiresAt = toDate(booking.verificationTokenExpiresAt);
-  if (
-    !(booking.status === "VERIFIED" || booking.actualStartTime) &&
-    expiresAt &&
-    expiresAt.getTime() < Date.now()
-  ) {
-    throw new ApiError(
-      410,
-      "verification-token-expired",
-      "Verification link has expired.",
-    );
-  }
+  if (!booking) throw new ApiError(404, "booking-not-found", "Booking was not found.");
+  verifyBookingCredential(booking, token);
   return {
     id: booking.id,
     title: booking.title,
@@ -3225,86 +3018,6 @@ async function getSqlVerificationContext(bookingId, token) {
     verificationWindowOpenedAt: booking.verificationWindowOpenedAt,
     verificationWindowClosedAt: booking.verificationWindowClosedAt,
   };
-}
-
-async function verifySqlBookingToken(input) {
-  const bookingId = typeof input.bookingId === "string" ? input.bookingId : "";
-  const token = typeof input.token === "string" ? input.token : "";
-  if (!bookingId || !token)
-    throw new ApiError(
-      400,
-      "invalid-verification-link",
-      "Verification link is invalid.",
-    );
-  const transaction = new sql.Transaction(pool);
-  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
-  try {
-    const result = await transaction
-      .request()
-      .input("bookingId", sql.NVarChar(128), assertBookingId(bookingId))
-      .query(
-        `SELECT TOP 1 b.*, CASE WHEN ${bookingIsNotDeleted("b.Id")} THEN 0 ELSE 1 END AS IsAdminDeleted
-         FROM dbo.Bookings AS b WITH (UPDLOCK, HOLDLOCK) WHERE b.Id = @bookingId;`,
-      );
-    if (result.recordset[0]?.IsAdminDeleted)
-      throw new ApiError(404, "booking-not-found", "Booking was not found.");
-    const booking = sqlBookingFromRecord(result.recordset[0]);
-    if (!booking) {
-      await transaction.rollback();
-      return null;
-    }
-    const suppliedHash = hashToken(token);
-    const activeHash = booking.verificationTokenHash || "";
-    const usedHash = booking.verificationTokenUsedHash || "";
-    const matches = (value) =>
-      value.length === suppliedHash.length &&
-      value.length > 0 &&
-      require("node:crypto").timingSafeEqual(
-        Buffer.from(value, "hex"),
-        Buffer.from(suppliedHash, "hex"),
-      );
-    if (booking.status === "VERIFIED" || booking.actualStartTime) {
-      if (!matches(usedHash))
-        throw new ApiError(
-          403,
-          "invalid-verification-token",
-          "Verification link is invalid.",
-        );
-      await transaction.commit();
-      return { title: booking.title, alreadyVerified: true };
-    }
-    const windowState = getCheckInWindowState(booking);
-    if (windowState.state === "too-early")
-      throw new ApiError(
-        412,
-        "check-in-not-available",
-        "Check-in is not available yet.",
-      );
-    if (windowState.state === "expired")
-      throw new ApiError(
-        410,
-        "check-in-expired",
-        "Check-in window has expired.",
-      );
-    if (!matches(activeHash))
-      throw new ApiError(
-        403,
-        "invalid-verification-token",
-        "Verification link is invalid.",
-      );
-    await transaction
-      .request()
-      .input("bookingId", sql.NVarChar(128), bookingId)
-      .input("hash", sql.Char(64), suppliedHash)
-      .query(
-        `UPDATE dbo.Bookings SET Status = N'VERIFIED', ActualStartTime = SYSUTCDATETIME(), VerifiedAt = SYSUTCDATETIME(), VerificationTokenUsedHash = @hash, VerificationTokenHash = NULL, UpdatedAt = SYSUTCDATETIME() WHERE Id = @bookingId;`,
-      );
-    await transaction.commit();
-    return { title: booking.title, alreadyVerified: false };
-  } catch (cause) {
-    await transaction.rollback().catch(() => undefined);
-    throw cause;
-  }
 }
 
 const requestHandler = async (request, response) => {
@@ -3534,8 +3247,6 @@ const requestHandler = async (request, response) => {
         bookingId,
         url.searchParams.get("token"),
       );
-      if (!context)
-        throw new ApiError(404, "booking-not-found", "Booking was not found.");
       return json(response, 200, { success: true, data: context });
     }
     if (
@@ -3553,10 +3264,9 @@ const requestHandler = async (request, response) => {
       url.pathname === "/api/bookings/verify-token"
     ) {
       const input = await body(request);
-      const sqlResult = await verifySqlBookingToken(input);
       return json(response, 200, {
         success: true,
-        data: sqlResult || (await verifyBookingToken(input)),
+        data: await verifySqlBookingToken({ sql, pool, mapBooking: sqlBookingFromRecord }, input),
       });
     }
     throw new ApiError(404, "not-found", "Endpoint was not found.");

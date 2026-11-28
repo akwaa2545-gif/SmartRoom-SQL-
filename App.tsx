@@ -1898,8 +1898,17 @@ const SmartRoomApplication: React.FC = () => {
       selectedHours: number[];
     },
   ): Promise<boolean> => {
+    const isPortable = isPortableMailApiEnabled();
+    if (isPortable && optionalData !== undefined) {
+      showNotification(
+        uiText(language, "Use the Timeline Grid to book in Portable mode. The legacy room form is unavailable.", "กรุณาจองผ่านตารางเวลาในโหมด Portable แบบฟอร์มเดิมไม่พร้อมใช้งาน", "Portableモードではタイムライングリッドから予約してください。旧予約フォームは利用できません。", "請在 Portable 模式透過時段表預約。舊版預約表單無法使用。", "请在 Portable 模式下通过时段表预订。旧版预订表单不可用。"),
+        "error",
+      );
+      return false;
+    }
+
     try {
-      if (isPortableMailApiEnabled() && !portableNetworkReady) {
+      if (isPortable && !portableNetworkReady) {
         showNotification(
           uiText(language, "The system is not configured. Please allow local network access before booking a room.", "ระบบยังไม่ถูกตั้งค่า คุณจะไม่สามารถจองห้องได้ กรุณาอนุญาตการเข้าถึงเครือข่ายภายในก่อน", "予約するにはローカルネットワークへのアクセスを許可してください。", "請先允許存取區域網路，再預約會議室。", "请先允许访问本地网络，再预订会议室。"),
           "error",
@@ -2022,7 +2031,7 @@ const SmartRoomApplication: React.FC = () => {
         });
         const [firstBooking] = newBookings;
 
-        if (isPortableMailApiEnabled()) {
+        if (isPortable) {
           const serialized = newBookings.map(serializeBookingFields);
           const saved = serialized.length === 1
             ? [(await createPortableBooking(serialized[0])).booking]
@@ -2054,7 +2063,7 @@ const SmartRoomApplication: React.FC = () => {
         );
         return true;
       } else {
-        // Dual argument structure (Legacy / modal form usage)
+        // The two-argument legacy form runs only in non-Portable mode.
         const room = roomOrBookingData as Room;
         const data = optionalData;
         const [y, m, d] = data.date.split("-").map(Number);
@@ -2151,24 +2160,7 @@ const SmartRoomApplication: React.FC = () => {
             createdAt: new Date(),
           };
 
-          if (isPortableMailApiEnabled()) {
-            const created = await createPortableBooking({
-              ...newBooking,
-              startTime: start.toISOString(),
-              endTime: end.toISOString(),
-            });
-            const portableBooking = {
-              ...created.booking,
-              startTime: new Date(String(created.booking.startTime)),
-              endTime: new Date(String(created.booking.endTime)),
-              createdAt: created.booking.createdAt
-                ? new Date(String(created.booking.createdAt))
-                : new Date(),
-            } as Booking;
-            setBookings((previous) => [...previous, portableBooking]);
-          } else {
-            await createFirestoreBookingWithConcurrency(newBooking);
-          }
+          await createFirestoreBookingWithConcurrency(newBooking);
         }
         setIsModalOpen(false);
         setSelectedRoom(null);
@@ -2754,7 +2746,7 @@ const SmartRoomApplication: React.FC = () => {
       <BookingModal
         room={selectedRoomForModal}
         existingBookings={selectedRoomBookings}
-        isOpen={isModalOpen}
+        isOpen={!isPortableMailApiEnabled() && isModalOpen}
         onClose={handleCloseModal}
         onConfirm={(data) => handleConfirmBooking(selectedRoomForModal!, data)}
         language={language}
