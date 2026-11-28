@@ -13,6 +13,7 @@ import {
   FileText,
   Check,
   X,
+  CircleStop,
   User,
   Lock,
   ShieldAlert,
@@ -38,6 +39,7 @@ import { getPortableLeaderboard, isPortableMailApiEnabled, lookupPortableMailbox
 import { calculateLeaderboardStats, getLeaderboardHonorInfo } from '../utils/leaderboardStats';
 import { groupBookingHours } from '../utils/bookingRanges';
 import { getPortableBookingStatusLabel } from '../utils/portableBookingPresentation';
+import { getPortableBookingAction, type PortableBookingAction } from '../utils/portableBookingActions';
 import { getRoomAvailability } from '../utils/roomAvailability';
 import { readVisibleTimeSlotEdges } from '../utils/timelineScroll';
 import { useTimelineDragSelection } from '../utils/useTimelineDragSelection';
@@ -58,7 +60,7 @@ interface DashboardProps {
   maintenanceHistory?: RoomMaintenanceRecord[];
   language: Language;
   onDeleteBooking?: (id: string) => void;
-  onCancelBooking?: (booking: Booking, action: 'cancel' | 'end-early') => void;
+  onCancelBooking?: (booking: Booking, action: PortableBookingAction) => void;
   onConfirmBooking?: (bookingData: any) => Promise<boolean>;
   onUpdateBooking?: (id: string, updatedFields: Partial<Booking>) => Promise<boolean>;
   selectedRoomId: string;
@@ -515,23 +517,22 @@ const Dashboard: React.FC<DashboardProps> = ({
   };
 
   const renderOwnerAction = (booking: Booking) => {
-    if (!isPortable || !onCancelBooking || !booking.canCancel || !booking.bookingVersion ||
-      booking.actualEndTime || booking.endTime <= liveTime ||
-      ![BookingStatus.PENDING, BookingStatus.CONFIRMED, BookingStatus.VERIFIED].includes(booking.status)) return null;
-    const isActive = liveTime >= booking.startTime;
-    if (isActive && booking.status === BookingStatus.PENDING) return null;
-    const label = isActive
+    if (!isPortable || !onCancelBooking) return null;
+    const action = getPortableBookingAction(booking, liveTime);
+    if (!action) return null;
+    const Icon = action === 'end-early' ? CircleStop : X;
+    const label = action === 'end-early'
       ? uiText(language, 'End early', 'คืนเวลาที่เหลือ', '早めに終了', '提前結束', '提前结束')
       : uiText(language, 'Cancel booking', 'ยกเลิกการจอง', '予約をキャンセル', '取消預約', '取消预订');
     return (
       <button
         type="button"
-        onClick={() => onCancelBooking(booking, isActive ? 'end-early' : 'cancel')}
-        className="inline-flex shrink-0 items-center rounded border border-rose-200 bg-rose-50 p-0.5 text-rose-700 hover:bg-rose-100 focus-visible:ring-2 focus-visible:ring-rose-400"
+        onClick={event => { event.stopPropagation(); onCancelBooking(booking, action); }}
+        className="relative inline-flex h-5 w-6 shrink-0 touch-manipulation items-center justify-center self-center rounded-md border border-rose-200 bg-white/70 text-rose-700 after:absolute after:-inset-y-1 after:inset-x-0 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rose-500"
         aria-label={label}
         title={label}
       >
-        <X aria-hidden="true" className="h-3.5 w-3.5" />
+        <Icon aria-hidden="true" className="h-3.5 w-3.5" />
       </button>
     );
   };
@@ -551,6 +552,9 @@ const Dashboard: React.FC<DashboardProps> = ({
           statusLabel={getBookingDisplayLabel(booking)}
           statusTooltip={!isPortable && (state === 'waitForVerify' || state === 'roomInUse' || state === 'noCheckIn') ? checkInWindowTooltip : undefined}
           showTime={showTime}
+          ownerLabel={isPortable && booking.canCancel
+            ? uiText(language, 'Your Booking', 'การจองของคุณ', 'あなたの予約', '您的預約', '您的预订')
+            : undefined}
           ownerAction={renderOwnerAction(booking)}
           className={honor?.frameClass}
           organizerAdornment={honor && <span title={honor.shortTitle + ' #' + rank}>{honor.icon}</span>}
@@ -599,7 +603,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   ) => {
     const roomBookings = todaysBookings.filter(b => b.roomId === room.id);
     const activeBooking = isTodayFlag ? roomBookings.find(b => (
-      getSharedBookingDisplayState(b, nowTime) === 'roomInUse'
+      !(isPortable && b.actualEndTime) && getSharedBookingDisplayState(b, nowTime) === 'roomInUse'
     )) : undefined;
 
     const pendingBooking = isTodayFlag ? roomBookings.find(b => (
@@ -1499,6 +1503,7 @@ const Dashboard: React.FC<DashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setDashboardActiveView('status')}
+                data-booking-focus-fallback={isPortable && dashboardActiveView === 'status' ? '' : undefined}
                 disabled={!!timelineRoom && isSubmitting}
                 className={`flex-1 sm:flex-initial px-3 py-2 sm:px-4 rounded-lg text-xs font-semibold flex items-center justify-center space-x-2 transition-all duration-200 active:scale-95 border ${dashboardActiveView === 'status'
                   ? 'bg-brand-500 text-white shadow-[0_2px_8px_rgba(249,115,22,0.25)] font-bold border-brand-600/10'
@@ -1511,6 +1516,7 @@ const Dashboard: React.FC<DashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setDashboardActiveView('timeline')}
+                data-booking-focus-fallback={isPortable && dashboardActiveView === 'timeline' ? '' : undefined}
                 className={`flex-1 sm:flex-initial px-3 py-2 sm:px-4 rounded-lg text-xs font-semibold flex items-center justify-center space-x-2 transition-all duration-200 active:scale-95 border ${dashboardActiveView === 'timeline'
                   ? 'bg-brand-500 text-white shadow-[0_2px_8px_rgba(249,115,22,0.25)] font-bold border-brand-600/10'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white/70 border-transparent'
@@ -1660,7 +1666,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                 const availability = getRoomAvailability(
                   selectedDateObj,
                   liveTime,
-                  bookings.filter(booking => booking.roomId === room.id),
+                  bookings.filter(booking => booking.roomId === room.id && !(isPortable && booking.actualEndTime)),
                   hour => getMaintenanceAt(room, dateStr, hour).closed,
                 );
                 const availabilityLabel = availability

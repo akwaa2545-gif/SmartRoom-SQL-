@@ -24,6 +24,7 @@ import AnnouncementModal from "./components/AnnouncementModal";
 import { DashboardSkeleton } from "./components/SkeletonLoader";
 const AdminPanel = React.lazy(() => import("./components/AdminPanel"));
 import ConfirmationModal from "./components/ConfirmationModal";
+import BookingOwnerActionDialog, { type BookingOwnerActionResult } from "./components/BookingOwnerActionDialog";
 import VerifyBookingPage from "./components/VerifyBookingPage";
 import CancelBookingPage from "./components/CancelBookingPage";
 import { LocalNetworkAccessGuide } from "./components/LocalNetworkAccessGuide";
@@ -34,7 +35,6 @@ import {
   isRoomClosedAt,
   isRoomCurrentlyClosed,
   formatDate,
-  formatTimeRange,
   isLanguage,
   localeOf,
   uiText,
@@ -84,11 +84,11 @@ import {
 import { isBookingNoCheckIn, isBookingRoomInUse } from "./utils/bookingStatus";
 import type { BookingTimeRange } from "./utils/bookingRanges";
 import { getPortableBookingConfirmation } from "./utils/portableBookingPresentation";
+import type { PortableBookingAction } from "./utils/portableBookingActions";
 import { readDashboardPreferences, saveDashboardPreferences, type RoomFilter } from "./utils/dashboardPreferences";
 import {
   createPortableBooking,
   createPortableBookingBatch,
-  cancelPortableBooking,
   archivePortableExpiredBooking,
   deletePortableAdminBooking,
   getPortableBookings,
@@ -627,6 +627,8 @@ const SmartRoomApplication: React.FC = () => {
   const [bookingsStatus, setBookingsStatus] = useState<"loading" | "ready" | "error">("loading");
   const [portableArchiveUnavailable, setPortableArchiveUnavailable] = useState(false);
   const [dashboardDataAttempt, setDashboardDataAttempt] = useState(0);
+  const [portableBookingRefresh, setPortableBookingRefresh] = useState(0);
+  const [ownerBookingAction, setOwnerBookingAction] = useState<{ booking: Booking; action: PortableBookingAction } | null>(null);
   const hasDashboardLoadError = roomsStatus === "error" || bookingsStatus === "error";
   const isInitialLoading = roomsStatus === "loading" || bookingsStatus === "loading";
   const retryDashboardLoad = () => {
@@ -1052,7 +1054,7 @@ const SmartRoomApplication: React.FC = () => {
       },
       handleError,
     );
-  }, [dashboardDataAttempt]);
+  }, [dashboardDataAttempt, portableBookingRefresh]);
 
   useEffect(() => {
     if (!isPortableMailApiEnabled()) return;
@@ -1290,52 +1292,30 @@ const SmartRoomApplication: React.FC = () => {
     [bookings, roomStatusNow],
   );
 
-  const handleRequestBookingCancellation = (booking: Booking, action: "cancel" | "end-early") => {
+  const handleRequestBookingCancellation = (booking: Booking, action: PortableBookingAction) => {
     if (!booking.canCancel || !booking.bookingVersion) return;
-    const request = { bookingId: booking.id, action, bookingVersion: booking.bookingVersion, requestId: crypto.randomUUID() };
-    const isEarlyRelease = action === "end-early";
-    const actionText = isEarlyRelease
-      ? uiText(language, "End early", "คืนเวลาที่เหลือ", "早めに終了", "提前結束", "提前结束")
-      : uiText(language, "Cancel booking", "ยกเลิกการจอง", "予約をキャンセル", "取消預約", "取消预订");
-    const title = isEarlyRelease
-      ? uiText(language, "End this booking early?", "ต้องการคืนเวลาจองที่เหลือหรือไม่", "予約を早めに終了しますか？", "確定提前結束此預約嗎？", "确定提前结束此预订吗？")
-      : uiText(language, "Cancel this booking?", "ต้องการยกเลิกการจองนี้หรือไม่", "この予約をキャンセルしますか？", "確定取消此預約嗎？", "确定取消此预订吗？");
-    const interval = formatTimeRange(booking.startTime, booking.endTime, language);
-    setConfirmModal({
-      isOpen: true,
-      title,
-      message: `${booking.title} · ${formatDate(booking.startTime, language)} · ${interval}`,
-      isDanger: true,
-      confirmText: actionText,
-      cancelText: uiText(language, "Keep booking", "เก็บการจองไว้", "予約を維持", "保留預約", "保留预订"),
-      onConfirm: async () => {
-        setConfirmModal(previous => ({ ...previous, isOpen: false }));
-        try {
-          const result = await cancelPortableBooking(request);
-          portableBookingMutationVersion.current += 1;
-          setBookings(previous => previous.map(current => current.id === booking.id
-            ? {
-                ...current,
-                status: result.status as BookingStatus,
-                endTime: new Date(result.endTime),
-                actualEndTime: result.actualEndTime ? new Date(result.actualEndTime) : undefined,
-                bookingVersion: result.bookingVersion,
-              }
-            : current));
-          showNotification(result.action === "ended-early"
-            ? uiText(language, "Booking ended early and the remaining room time was released.", "สิ้นสุดการจองและคืนเวลาที่เหลือแล้ว", "予約を早めに終了し、残りの時間枠を解放しました。", "已提前結束預約並釋出剩餘時段。", "已提前结束预订并释放剩余时段。")
-            : uiText(language, "Booking cancelled and the room time was released.", "ยกเลิกการจองและคืนเวลาจองแล้ว", "予約をキャンセルし、時間枠を解放しました。", "已取消預約並釋出時段。", "已取消预订并释放时段。"), "success");
-        } catch (cause) {
-          const status = (cause as { status?: number } | null)?.status;
-          if (status === 409 || status === 404) {
-            setDashboardDataAttempt(attempt => attempt + 1);
-            showNotification(uiText(language, "This booking changed. Check the updated schedule and try again.", "การจองนี้มีการเปลี่ยนแปลง โปรดตรวจสอบตารางล่าสุดและลองอีกครั้ง", "予約内容が変更されました。最新の予定を確認してから、もう一度お試しください。", "此預約已有變更。請查看更新後的時程再試一次。", "此预订已有变更。请查看更新后的日程再试一次。"), "error");
-            return;
-          }
-          showNotification(uiText(language, "Could not change the booking. Check the schedule and try again.", "ไม่สามารถเปลี่ยนแปลงการจองได้ โปรดตรวจสอบตารางและลองอีกครั้ง", "予約を変更できませんでした。予定を確認してから、もう一度お試しください。", "無法變更預約。請查看時程後再試一次。", "无法更改预订。请查看日程后再试一次。"), "error");
-        }
-      },
-    });
+    setOwnerBookingAction({ booking, action });
+  };
+
+  const refreshPortableAvailability = () => setPortableBookingRefresh(attempt => attempt + 1);
+
+  const finishBookingOwnerAction = (result: BookingOwnerActionResult) => {
+    portableBookingMutationVersion.current += 1;
+    setBookings(previous => previous.map(current => {
+      if (current.id !== result.bookingId || (current.bookingVersion && current.bookingVersion > result.bookingVersion)) return current;
+      return {
+        ...current,
+        status: result.status as BookingStatus,
+        endTime: new Date(result.endTime),
+        actualEndTime: result.actualEndTime ? new Date(result.actualEndTime) : undefined,
+        bookingVersion: result.bookingVersion,
+      };
+    }));
+    refreshPortableAvailability();
+    setOwnerBookingAction(null);
+    showNotification(result.action === "ended-early"
+      ? uiText(language, "Booking ended early and the remaining room time was released.", "สิ้นสุดการจองและคืนเวลาที่เหลือแล้ว", "予約を早めに終了し、残りの時間枠を解放しました。", "已提前結束預約並釋出剩餘時段。", "已提前结束预订并释放剩余时段。")
+      : uiText(language, "Booking cancelled and the room time was released.", "ยกเลิกการจองและคืนเวลาจองแล้ว", "予約をキャンセルし、時間枠を解放しました。", "已取消預約並釋出時段。", "已取消预订并释放时段。"), "success");
   };
 
 
@@ -2190,7 +2170,7 @@ const SmartRoomApplication: React.FC = () => {
     available: effectiveRooms.filter((r) => {
       if (isRoomCurrentlyClosed(r, roomStatusNow)) return false;
       return !activeBookings.some(
-        (b) => b.roomId === r.id && isBookingRoomInUse(b, roomStatusNow),
+        (b) => b.roomId === r.id && !(isPortableMailApiEnabled() && b.actualEndTime) && isBookingRoomInUse(b, roomStatusNow),
       );
     }).length,
   };
@@ -2709,6 +2689,16 @@ const SmartRoomApplication: React.FC = () => {
           </React.Suspense>
         )}
       </main>
+
+      {ownerBookingAction && (
+        <BookingOwnerActionDialog
+          {...ownerBookingAction}
+          language={language}
+          onClose={() => setOwnerBookingAction(null)}
+          onRefresh={refreshPortableAvailability}
+          onSuccess={finishBookingOwnerAction}
+        />
+      )}
 
       {/* Confirmation Modal */}
       <ConfirmationModal

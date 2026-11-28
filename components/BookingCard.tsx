@@ -17,6 +17,7 @@ interface BookingCardProps {
   className?: string;
   organizerAdornment?: React.ReactNode;
   mascot?: React.ReactNode;
+  ownerLabel?: string;
   ownerAction?: React.ReactNode;
 }
 
@@ -32,7 +33,7 @@ const statusColors: Record<BookingDisplayState, string> = {
 };
 
 export default function BookingCard({
-  booking, language, status, statusLabel, statusTooltip, showTime = false, className = '', organizerAdornment, mascot, ownerAction,
+  booking, language, status, statusLabel, statusTooltip, showTime = false, className = '', organizerAdornment, mascot, ownerLabel, ownerAction,
 }: BookingCardProps) {
   const [hoverAnchor, setHoverAnchor] = useState<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -82,6 +83,11 @@ export default function BookingCard({
             <p className="min-w-0 truncate" title={organizer}>{organizer}</p>
             {organizerAdornment && <span className="shrink-0">{organizerAdornment}</span>}
           </div>
+          {ownerLabel && (
+            <span className="shrink-0 self-center whitespace-nowrap rounded-full bg-slate-900/5 px-1.5 py-0.5 text-[9px] font-semibold text-slate-700">
+              {ownerLabel}
+            </span>
+          )}
           {showTime && (
             <div className="booking-card-status flex min-w-0 max-w-[55%] justify-end">
               {renderStatusBadge()}

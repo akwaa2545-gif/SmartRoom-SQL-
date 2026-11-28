@@ -214,10 +214,11 @@ const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
     ...init,
     headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...(init?.headers || {}) },
   });
-  const payload = await response.json().catch(() => ({})) as { success?: boolean; data?: T; error?: { message?: string } };
+  const payload = await response.json().catch(() => ({})) as { success?: boolean; data?: T; error?: { message?: string; code?: string } };
   if (!response.ok || !payload.success) {
     throw Object.assign(new Error(payload.error?.message || 'Portable mail API request failed.'), {
       status: response.status,
+      code: payload.error?.code,
     });
   }
   return payload.data as T;
@@ -245,7 +246,7 @@ export const cancelPortableBooking = (input: {
   action: 'cancel' | 'end-early';
   bookingVersion: string;
   requestId: string;
-}) => request<{
+}, signal?: AbortSignal) => request<{
   bookingId: string;
   action: 'cancelled' | 'ended-early';
   status: PortableBooking['status'];
@@ -253,7 +254,7 @@ export const cancelPortableBooking = (input: {
   actualEndTime: string | null;
   bookingVersion: string;
   notificationStatus: 'queued';
-}>('/api/bookings/cancel', { method: 'POST', body: JSON.stringify(input) });
+}>('/api/bookings/cancel', { method: 'POST', body: JSON.stringify(input), signal });
 export const archivePortableExpiredBooking = (bookingId: string, signal?: AbortSignal) =>
   request<{ bookingId: string; archived: boolean }>(`/api/bookings/${encodeURIComponent(bookingId)}/archive-expired`, { method: 'POST', signal });
 export const getPortableMaintenanceHistory = () => request<{ history: PortableMaintenanceHistoryRecord[] }>('/api/room-maintenance-history');
