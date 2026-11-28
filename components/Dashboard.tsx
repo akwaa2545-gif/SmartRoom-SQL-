@@ -37,6 +37,7 @@ import { BookingDisplayState, getBookingDisplayState as getSharedBookingDisplayS
 import { getPortableLeaderboard, isPortableMailApiEnabled, lookupPortableMailbox, PortableLeaderboard, searchPortableMailboxes, type PortableMailboxLookupResponse, type PortableMailboxUser as YageoMailboxUser } from '../utils/portableMailApi';
 import { calculateLeaderboardStats, getLeaderboardHonorInfo } from '../utils/leaderboardStats';
 import { groupBookingHours } from '../utils/bookingRanges';
+import { getPortableBookingStatusLabel } from '../utils/portableBookingPresentation';
 import { getRoomAvailability } from '../utils/roomAvailability';
 import { readVisibleTimeSlotEdges } from '../utils/timelineScroll';
 import { useTimelineDragSelection } from '../utils/useTimelineDragSelection';
@@ -89,6 +90,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   mascotAssignments = {}
 }) => {
   const t = TRANSLATIONS[language];
+  const isPortable = isPortableMailApiEnabled();
   const getAssignedMascot = (booking: Booking) => {
     const email = normalizeMascotEmail(booking.email);
     return email ? mascotAssignments[email] : undefined;
@@ -490,6 +492,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   const getBookingDisplayState = (booking: Booking): BookingDisplayState => getSharedBookingDisplayState(booking, liveTime);
 
   const getBookingDisplayLabel = (booking: Booking) => {
+    if (isPortable) return getPortableBookingStatusLabel(booking.status, language);
     const state = getBookingDisplayState(booking);
     if (state === 'noCheckIn') return t.cancelledNoVerification;
     if (state === 'pending') return t.pendingApproval;
@@ -524,7 +527,7 @@ const Dashboard: React.FC<DashboardProps> = ({
           language={language}
           status={state}
           statusLabel={getBookingDisplayLabel(booking)}
-          statusTooltip={state === 'waitForVerify' || state === 'roomInUse' || state === 'noCheckIn' ? checkInWindowTooltip : undefined}
+          statusTooltip={!isPortable && (state === 'waitForVerify' || state === 'roomInUse' || state === 'noCheckIn') ? checkInWindowTooltip : undefined}
           showTime={showTime}
           className={honor?.frameClass}
           organizerAdornment={honor && <span title={honor.shortTitle + ' #' + rank}>{honor.icon}</span>}
@@ -1070,11 +1073,15 @@ const Dashboard: React.FC<DashboardProps> = ({
     setEmailConfirmModal({
       isOpen: true,
       timelineSelection: timelineRoom ? timelineSelection ?? undefined : undefined,
-      title: uiText(language, 'Verify Booker Email', 'ยืนยันอีเมลของคุณ', "予約者のメールアドレスを確認", "驗證預約人電子郵件", "验证预订人电子邮箱"),
+      title: isPortable
+        ? uiText(language, 'Confirm your email address', 'ยืนยันที่อยู่อีเมลของคุณ', 'メールアドレスを確認', '確認您的電子郵件地址', '确认您的电子邮箱地址')
+        : uiText(language, 'Verify Booker Email', 'ยืนยันอีเมลของคุณ', "予約者のメールアドレスを確認", "驗證預約人電子郵件", "验证预订人电子邮箱"),
       message: (
         <div className="space-y-4">
           <p className="text-sm text-slate-500 font-medium leading-relaxed">
-            {uiText(language, 'Please confirm if this is your email address (If it is not your email, you will not receive the verification link.)', 'กรุณายืนยันว่านี่คืออีเมลของคุณจริงหรือไม่ (หากไม่ใช่อีเมลของคุณ คุณจะไม่ได้รับอีเมลยืนยันการใช้ห้อง)', "ご自身のメールアドレスかご確認ください。別のアドレスでは確認リンクを受け取れません。", "請確認這是您本人的電子郵件。如果不是，您將無法收到驗證連結。", "请确认这是您本人的电子邮箱。如果不是，您将无法收到验证链接。")}
+            {isPortable
+              ? uiText(language, 'Confirm that this is your email address for booking reminders.', 'โปรดยืนยันว่าที่อยู่อีเมลนี้เป็นของคุณเพื่อรับอีเมลเตือนการจอง', '予約のリマインダーを受け取るご自身のメールアドレスかご確認ください。', '請確認這是您用來接收預約提醒的電子郵件地址。', '请确认这是您用于接收预订提醒的电子邮箱地址。')
+              : uiText(language, 'Please confirm if this is your email address (If it is not your email, you will not receive the verification link.)', 'กรุณายืนยันว่านี่คืออีเมลของคุณจริงหรือไม่ (หากไม่ใช่อีเมลของคุณ คุณจะไม่ได้รับอีเมลยืนยันการใช้ห้อง)', "ご自身のメールアドレスかご確認ください。別のアドレスでは確認リンクを受け取れません。", "請確認這是您本人的電子郵件。如果不是，您將無法收到驗證連結。", "请确认这是您本人的电子邮箱。如果不是，您将无法收到验证链接。")}
           </p>
           {emailCard}
         </div>

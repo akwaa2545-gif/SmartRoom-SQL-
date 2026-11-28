@@ -15,6 +15,7 @@ import { getBookingDepartmentBadgeClass, getBookingDepartmentClassForState, getB
 import { MASCOT_OPTIONS, MascotAssignments, MascotId, getMascotOption, normalizeMascotEmail } from '../utils/mascots';
 import MascotIcon from './MascotIcon';
 import LanguageSelect from './LanguageSelect';
+import { getPortableBookingStatusLabel } from '../utils/portableBookingPresentation';
 
 export const CLOSURE_REASONS = [
   { key: 'Renovation', labelEn: 'Renovation', labelTh: 'ปิดปรับปรุงชั่วคราว' },
@@ -429,6 +430,8 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
   const [activeTab, setActiveTab] = useState<AdminTab>('analytics');
   const isPortable = isPortableMailApiEnabled();
+  const portableReminderLabel = uiText(language, 'Booking reminder', 'อีเมลเตือนการจอง', '予約リマインダー', '預約提醒', '预订提醒');
+  const portableMarkVerifiedLabel = uiText(language, 'Mark as verified', 'ทำเครื่องหมายว่ายืนยันแล้ว', '確認済みにする', '標記為已確認', '标记为已确认');
   const [portableAdminUsers, setPortableAdminUsers] = useState<PortableAdminUser[]>([]);
   const [adminUsersLoad, setAdminUsersLoad] = useState<'loading' | 'ready' | 'error'>('loading');
   const [adminUsersLoadAttempt, setAdminUsersLoadAttempt] = useState(0);
@@ -1414,8 +1417,8 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
         id: `queued-${booking.id}`,
         recipientEmail: booking.email || '',
         recipientName: booking.organizer || '',
-        subject: `[TOKIN Smart Room] Please Verify Your Booking: ${booking.title}`,
-        purpose: 'Booking Verification',
+        subject: isPortable ? `[TOKIN Smart Room] ${portableReminderLabel}: ${booking.title}` : `[TOKIN Smart Room] Please Verify Your Booking: ${booking.title}`,
+        purpose: isPortable ? 'Meeting Reminder' : 'Booking Verification',
         sentAt: scheduledDate ? new Date(scheduledDate) : new Date(),
         status: 'queued',
         relatedBookingId: booking.id,
@@ -1426,7 +1429,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     });
 
     return list.sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime());
-  }, [emailHistory, bookings, rooms]);
+  }, [emailHistory, bookings, rooms, isPortable, portableReminderLabel]);
 
   const getEmailHistoryVerificationStatus = (record: EmailSentHistoryRecord, booking?: Booking): EmailHistoryVerificationStatus => {
     if (record.status === 'queued') return 'pendingSend';
@@ -1642,7 +1645,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   const pendingCount = bookings.filter(b => b.status === BookingStatus.PENDING).length;
 
 
-  const getAdminBookingDisplayState = (booking: Booking): AdminBookingDisplayState => {
+  const getLegacyAdminBookingDisplayState = (booking: Booking): AdminBookingDisplayState => {
     if (booking.status === BookingStatus.PENDING) return 'pending';
     if (booking.status === BookingStatus.REJECTED || !booking.status) return 'rejected';
     const now = liveTime.getTime();
@@ -1667,7 +1670,17 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     return 'confirmed';
   };
 
+  const getAdminBookingDisplayState = (booking: Booking): AdminBookingDisplayState => {
+    if (!isPortable) return getLegacyAdminBookingDisplayState(booking);
+    if (booking.status === BookingStatus.PENDING) return 'pending';
+    if (booking.status === BookingStatus.VERIFIED) return 'verified';
+    if (booking.status === BookingStatus.REJECTED) return 'rejected';
+    if (booking.status === BookingStatus.NO_SHOW || String(booking.status) === 'MISSED_CHECK_IN') return 'noCheckIn';
+    return 'confirmed';
+  };
+
   const getAdminBookingStatusLabel = (booking: Booking) => {
+    if (isPortable) return getPortableBookingStatusLabel(booking.status, language);
     const state = getAdminBookingDisplayState(booking);
     if (state === 'pending') return t.pendingApproval;
     if (state === 'waitForVerify') return t.waitForVerify;
@@ -2176,6 +2189,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   const getInternalStatusLabel = (status: InternalBookingStatus) => {
+    if (isPortable) return getPortableBookingStatusLabel(status, language);
     if (status === BookingStatus.VERIFIED) return uiText(language, 'Verified', 'Verified', '確認済み', '已確認', '已确认');
     if (status === BookingStatus.NO_SHOW) return uiText(language, 'No show', 'No show', '未チェックイン', '未報到', '未签到');
     return uiText(language, 'Confirmed / wait for verify', 'Confirmed / wait for verify', '確定済み・利用確認待ち', '預約已成立／等待確認', '预订已成立／等待确认');
@@ -2280,7 +2294,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
 
     setConfirmModal({
       isOpen: true,
-      title: uiText(language, 'Change Booking Verification Status', 'Change Booking Verification Status', '予約の利用確認ステータスを変更', '變更預約確認狀態', '更改预订确认状态'),
+      title: isPortable ? t.bookingStatus : uiText(language, 'Change Booking Verification Status', 'Change Booking Verification Status', '予約の利用確認ステータスを変更', '變更預約確認狀態', '更改预订确认状态'),
       message: uiText(language, `Change ${targetText} to ${statusText}?`, `Change ${targetText} to ${statusText}?`, `${targetText} のステータスを「${statusText}」に変更しますか？`, `確定將 ${targetText} 的狀態變更為「${statusText}」？`, `确定将 ${targetText} 的状态更改为“${statusText}”？`),
       isDanger: internalBookingTarget === 'all',
       confirmText: uiText(language, 'Apply', 'Apply', '適用', '套用', '应用'),
@@ -2295,7 +2309,9 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       await runInternalAdminTool('force_send_booking_email', {
         bookingId: forceEmailBookingId,
       });
-      showNotification(uiText(language, 'Booking verification email force sent successfully.', 'Booking verification email force sent successfully.', '予約の利用確認メールを即時送信しました。', '已立即寄送預約確認郵件。', '已立即发送预订确认邮件。'), 'success');
+      showNotification(isPortable
+        ? uiText(language, 'Booking reminder sent.', 'ส่งอีเมลเตือนการจองแล้ว', '予約リマインダーを送信しました。', '已寄送預約提醒。', '已发送预订提醒。')
+        : uiText(language, 'Booking verification email force sent successfully.', 'Booking verification email force sent successfully.', '予約の利用確認メールを即時送信しました。', '已立即寄送預約確認郵件。', '已立即发送预订确认邮件。'), 'success');
       void loadEmailHistory();
     } catch (error) {
       console.error('Force send booking email failed', error);
@@ -2322,7 +2338,9 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     setConfirmModal({
       isOpen: true,
       title: uiText(language, 'Force Send Booking Email', 'Force Send Booking Email', '予約メールを即時送信', '立即寄送預約郵件', '立即发送预订邮件'),
-      message: uiText(language, `Send verification email now for ${bookingLabel}? This bypasses the 15-minute pre-check-in schedule.`, `Send verification email now for ${bookingLabel}? This bypasses the 15-minute pre-check-in schedule.`, `${bookingLabel} の利用確認メールを今すぐ送信しますか？チェックイン開始 15 分前の送信予定を待たずに送信します。`, `確定立即寄送 ${bookingLabel} 的確認郵件？郵件將直接寄送，不受報到前 15 分鐘的排程限制。`, `确定立即发送 ${bookingLabel} 的确认邮件？邮件将直接发送，不受签到前 15 分钟的计划限制。`),
+      message: isPortable
+        ? uiText(language, `Send a booking reminder now for ${bookingLabel}?`, `ส่งอีเมลเตือนการจอง ${bookingLabel} ตอนนี้หรือไม่`, `${bookingLabel} の予約リマインダーを今すぐ送信しますか？`, `要立即寄送 ${bookingLabel} 的預約提醒嗎？`, `要立即发送 ${bookingLabel} 的预订提醒吗？`)
+        : uiText(language, `Send verification email now for ${bookingLabel}? This bypasses the 15-minute pre-check-in schedule.`, `Send verification email now for ${bookingLabel}? This bypasses the 15-minute pre-check-in schedule.`, `${bookingLabel} の利用確認メールを今すぐ送信しますか？チェックイン開始 15 分前の送信予定を待たずに送信します。`, `確定立即寄送 ${bookingLabel} 的確認郵件？郵件將直接寄送，不受報到前 15 分鐘的排程限制。`, `确定立即发送 ${bookingLabel} 的确认邮件？邮件将直接发送，不受签到前 15 分钟的计划限制。`),
       isDanger: false,
       confirmText: uiText(language, 'Send Now', 'Send Now', '今すぐ送信', '立即寄送', '立即发送'),
       cancelText: uiText(language, 'Cancel', 'Cancel', 'キャンセル', '取消', '取消'),
@@ -2903,11 +2921,11 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                                   </button>
                                 </>
                               )}
-                              {getAdminBookingDisplayState(booking) === 'waitForVerify' && onVerifyBooking && (
+                              {getLegacyAdminBookingDisplayState(booking) === 'waitForVerify' && onVerifyBooking && (
                                 <button
                                   onClick={() => onVerifyBooking(booking.id)}
                                   className="inline-flex items-center justify-center text-white bg-indigo-500 hover:bg-indigo-600 border border-indigo-600 hover:border-indigo-700 p-1.5 rounded-lg transition-all shadow-sm"
-                                  title={uiText(language, 'Verify Booking', 'ยืนยันการใช้งานห้อง', '利用を確認', '確認預約使用', '确认预订使用')}
+                                  title={isPortable ? portableMarkVerifiedLabel : uiText(language, 'Verify Booking', 'ยืนยันการใช้งานห้อง', '利用を確認', '確認預約使用', '确认预订使用')}
                                 >
                                   <ShieldCheck className="w-4 h-4" />
                                 </button>
@@ -3163,11 +3181,11 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                         </td>
                         <td className="sticky right-0 z-10 bg-white pl-2 pr-4 py-4 text-right align-top group-hover:bg-slate-50 shadow-[-10px_0_14px_rgba(15,23,42,0.04)]">
                           <div className="flex items-center justify-end space-x-1.5">
-                            {getAdminBookingDisplayState(booking) === 'waitForVerify' && onVerifyBooking && (
+                            {getLegacyAdminBookingDisplayState(booking) === 'waitForVerify' && onVerifyBooking && (
                               <button
                                 onClick={() => onVerifyBooking(booking.id)}
                                 className="inline-flex items-center justify-center rounded-lg p-1.5 text-white border border-indigo-600 bg-indigo-500 hover:bg-indigo-600 shadow-sm transition-all"
-                                title={uiText(language, 'Verify Booking', 'ยืนยันการใช้งานห้อง', '利用を確認', '確認預約使用', '确认预订使用')}
+                                title={isPortable ? portableMarkVerifiedLabel : uiText(language, 'Verify Booking', 'ยืนยันการใช้งานห้อง', '利用を確認', '確認預約使用', '确认预订使用')}
                               >
                                 <ShieldCheck className="w-4 h-4" />
                               </button>
@@ -3338,7 +3356,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 <Mail className="w-4 h-4 mr-2 text-brand-500" />
                 {t.emailHistoryTitle}
               </h2>
-              <p className="text-xs text-slate-500 font-medium mt-1">{t.emailHistorySub}</p>
+              <p className="text-xs text-slate-500 font-medium mt-1">{isPortable ? uiText(language, 'Delivery history for booking reminders and system emails.', 'ประวัติการส่งอีเมลเตือนการจองและอีเมลระบบ', '予約リマインダーとシステムメールの送信履歴です。', '預約提醒及系統郵件的寄送紀錄。', '预订提醒及系统邮件的发送记录。') : t.emailHistorySub}</p>
             </div>
             <div className="flex flex-col sm:flex-row sm:items-center gap-3">
               <div className="relative w-full sm:w-60">
@@ -3383,7 +3401,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
           </div>
 
           {/* Summary Stats Cards */}
-          <div className="p-4 bg-slate-50 border-b border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className={`p-4 bg-slate-50 border-b border-slate-200 grid grid-cols-2 gap-3 ${isPortable ? '' : 'sm:grid-cols-4'}`}>
             <button
               type="button"
               onClick={() => setEmailVerificationFilter('all')}
@@ -3393,28 +3411,30 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               <div className="text-xl font-black text-slate-900 mt-1">{emailHistoryStats.total}</div>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setEmailVerificationFilter('unverified')}
-              className={`p-3 rounded-xl border text-left transition-all ${emailVerificationFilter === 'unverified' ? 'bg-amber-50 border-amber-500 shadow-sm ring-1 ring-amber-500' : 'bg-white/60 border-amber-200 hover:bg-amber-50/50'}`}
-            >
-              <div className="text-xs font-bold text-amber-700 uppercase tracking-wider flex items-center justify-between">
-                <span>{uiText(language, 'Sent - Unverified', 'ส่งแล้ว - ยังไม่ยืนยัน', '送信済み・未確認', '已寄送－未確認', '已发送－未确认')}</span>
-                {emailHistoryStats.unverified > 0 && (
-                  <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
-                )}
-              </div>
-              <div className="text-xl font-black text-amber-900 mt-1">{emailHistoryStats.unverified}</div>
-            </button>
+            {!isPortable && (<>
+              <button
+                type="button"
+                onClick={() => setEmailVerificationFilter('unverified')}
+                className={`p-3 rounded-xl border text-left transition-all ${emailVerificationFilter === 'unverified' ? 'bg-amber-50 border-amber-500 shadow-sm ring-1 ring-amber-500' : 'bg-white/60 border-amber-200 hover:bg-amber-50/50'}`}
+              >
+                <div className="text-xs font-bold text-amber-700 uppercase tracking-wider flex items-center justify-between">
+                  <span>{uiText(language, 'Sent - Unverified', 'ส่งแล้ว - ยังไม่ยืนยัน', '送信済み・未確認', '已寄送－未確認', '已发送－未确认')}</span>
+                  {emailHistoryStats.unverified > 0 && (
+                    <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
+                  )}
+                </div>
+                <div className="text-xl font-black text-amber-900 mt-1">{emailHistoryStats.unverified}</div>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setEmailVerificationFilter('verified')}
-              className={`p-3 rounded-xl border text-left transition-all ${emailVerificationFilter === 'verified' ? 'bg-emerald-50 border-emerald-500 shadow-sm ring-1 ring-emerald-500' : 'bg-white/60 border-emerald-200 hover:bg-emerald-50/50'}`}
-            >
-              <div className="text-xs font-bold text-emerald-700 uppercase tracking-wider">{uiText(language, 'Verified', 'ยืนยันเรียบร้อย', '確認済み', '已確認', '已确认')}</div>
-              <div className="text-xl font-black text-emerald-900 mt-1">{emailHistoryStats.verified}</div>
-            </button>
+              <button
+                type="button"
+                onClick={() => setEmailVerificationFilter('verified')}
+                className={`p-3 rounded-xl border text-left transition-all ${emailVerificationFilter === 'verified' ? 'bg-emerald-50 border-emerald-500 shadow-sm ring-1 ring-emerald-500' : 'bg-white/60 border-emerald-200 hover:bg-emerald-50/50'}`}
+              >
+                <div className="text-xs font-bold text-emerald-700 uppercase tracking-wider">{uiText(language, 'Verified', 'ยืนยันเรียบร้อย', '確認済み', '已確認', '已确认')}</div>
+                <div className="text-xl font-black text-emerald-900 mt-1">{emailHistoryStats.verified}</div>
+              </button>
+            </>)}
 
             <button
               type="button"
@@ -3436,36 +3456,39 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
             >
               {uiText(language, 'All', 'ทั้งหมด', 'すべて', '全部', '全部')} ({emailHistoryStats.total})
             </button>
-            <button
-              type="button"
-              onClick={() => setEmailVerificationFilter('unverified')}
-              className={`px-3 py-1.5 rounded-lg border transition-all flex items-center space-x-1.5 ${emailVerificationFilter === 'unverified' ? 'bg-amber-600 text-white border-amber-600 shadow-sm font-black' : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'}`}
-            >
-              <Clock className="w-3.5 h-3.5" />
-              <span>{uiText(language, 'Sent (Unverified)', 'ส่งแล้ว (ยังไม่ยืนยัน)', '送信済み（未確認）', '已寄送（未確認）', '已发送（未确认）')}</span>
-              <span className="ml-1 bg-amber-200/60 px-1.5 py-0.2 rounded-full text-[10px]">{emailHistoryStats.unverified}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setEmailVerificationFilter('waitForVerify')}
-              className={`px-3 py-1.5 rounded-lg border transition-all ${emailVerificationFilter === 'waitForVerify' ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
-            >
-              {uiText(language, 'In Check-in Window', 'อยู่ระหว่างรอเช็คอิน (15 นาที)', 'チェックイン受付中', '報到時段內', '签到时段内')} ({emailHistoryStats.waitForVerify})
-            </button>
-            <button
-              type="button"
-              onClick={() => setEmailVerificationFilter('verified')}
-              className={`px-3 py-1.5 rounded-lg border transition-all ${emailVerificationFilter === 'verified' ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
-            >
-              {uiText(language, 'Verified', 'ยืนยันแล้ว', '確認済み', '已確認', '已确认')} ({emailHistoryStats.verified})
-            </button>
-            <button
-              type="button"
-              onClick={() => setEmailVerificationFilter('notVerified')}
-              className={`px-3 py-1.5 rounded-lg border transition-all ${emailVerificationFilter === 'notVerified' ? 'bg-rose-600 text-white border-rose-600 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
-            >
-              {uiText(language, 'Expired / Not Verified', 'ไม่ยืนยัน / หมดเวลา', '期限切れ・未確認', '已逾期／未確認', '已过期／未确认')} ({emailHistoryStats.notVerified})
-            </button>
+            {!isPortable && (<>
+              <button
+                type="button"
+                onClick={() => setEmailVerificationFilter('unverified')}
+                className={`px-3 py-1.5 rounded-lg border transition-all flex items-center space-x-1.5 ${emailVerificationFilter === 'unverified' ? 'bg-amber-600 text-white border-amber-600 shadow-sm font-black' : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'}`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>{uiText(language, 'Sent (Unverified)', 'ส่งแล้ว (ยังไม่ยืนยัน)', '送信済み（未確認）', '已寄送（未確認）', '已发送（未确认）')}</span>
+                <span className="ml-1 bg-amber-200/60 px-1.5 py-0.2 rounded-full text-[10px]">{emailHistoryStats.unverified}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setEmailVerificationFilter('waitForVerify')}
+                className={`px-3 py-1.5 rounded-lg border transition-all ${emailVerificationFilter === 'waitForVerify' ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
+              >
+                {uiText(language, 'In Check-in Window', 'อยู่ระหว่างรอเช็คอิน (15 นาที)', 'チェックイン受付中', '報到時段內', '签到时段内')} ({emailHistoryStats.waitForVerify})
+              </button>
+              <button
+                type="button"
+                onClick={() => setEmailVerificationFilter('verified')}
+                className={`px-3 py-1.5 rounded-lg border transition-all ${emailVerificationFilter === 'verified' ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
+              >
+                {uiText(language, 'Verified', 'ยืนยันแล้ว', '確認済み', '已確認', '已确认')} ({emailHistoryStats.verified})
+              </button>
+              <button
+                type="button"
+                onClick={() => setEmailVerificationFilter('notVerified')}
+                className={`px-3 py-1.5 rounded-lg border transition-all ${emailVerificationFilter === 'notVerified' ? 'bg-rose-600 text-white border-rose-600 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
+              >
+                {uiText(language, 'Expired / Not Verified', 'ไม่ยืนยัน / หมดเวลา', '期限切れ・未確認', '已逾期／未確認', '已过期／未确认')} ({emailHistoryStats.notVerified})
+              </button>
+            </>)}
+
             <button
               type="button"
               onClick={() => setEmailVerificationFilter('failed')}
@@ -3491,7 +3514,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                   <th className="px-6 py-3">{t.relatedCol}</th>
                   <th className="px-6 py-3">{t.sentAtCol}</th>
                   <th className="px-6 py-3">{t.sentStatusCol}</th>
-                  <th className="px-6 py-3">{t.userVerifiedCol}</th>
+                  <th className="px-6 py-3">{isPortable ? t.bookingStatus : t.userVerifiedCol}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium">
@@ -3518,9 +3541,9 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                     const isQueuedStatus = record.status === 'queued';
                     const relatedBooking = record.relatedBookingTitle || record.relatedBookingId;
                     const relatedRoom = record.relatedRoomName || (record.relatedRoomId ? getRoomName(record.relatedRoomId) : '');
-                    const purpose = record.purpose === 'Booking Verification'
-                      ? t.bookingVerificationPurpose
-                      : translateText(record.purpose, language);
+                    const purpose = isPortable && ['Booking Verification', 'Meeting Reminder'].includes(record.purpose)
+                      ? portableReminderLabel
+                      : record.purpose === 'Booking Verification' ? t.bookingVerificationPurpose : translateText(record.purpose, language);
 
                     const booking = bookings.find(b => b.id === record.relatedBookingId);
                     const verifiedStatus = getEmailHistoryVerificationStatus(record, booking);
@@ -3575,7 +3598,11 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                         </td>
                         <td className="px-6 py-4">
                           <div className="flex flex-col gap-1.5 items-start">
-                            {verifiedStatus === 'verified' ? (
+                            {isPortable ? (
+                              booking && <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${getAdminBookingStatusClass(getAdminBookingDisplayState(booking), booking.department)}`}>
+                                {getAdminBookingStatusLabel(booking)}
+                              </span>
+                            ) : verifiedStatus === 'verified' ? (
                               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">
                                 <Check className="w-3.5 h-3.5 mr-1" />
                                 {getEmailHistoryVerificationStatusLabel(verifiedStatus)}
@@ -3606,10 +3633,10 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                                     type="button"
                                     onClick={() => onVerifyBooking(record.relatedBookingId)}
                                     className="px-2 py-0.5 text-[10px] font-bold bg-emerald-600 text-white rounded hover:bg-emerald-700 transition-all flex items-center shadow-xs"
-                                    title={uiText(language, 'Verify booking as Admin', 'ยืนยันการใช้งานห้องแทนผู้ใช้', '管理者として利用を確認', '以管理員身分確認預約', '以管理员身份确认预订')}
+                                    title={isPortable ? portableMarkVerifiedLabel : uiText(language, 'Verify booking as Admin', 'ยืนยันการใช้งานห้องแทนผู้ใช้', '管理者として利用を確認', '以管理員身分確認預約', '以管理员身份确认预订')}
                                   >
                                     <CheckCircle2 className="w-3 h-3 mr-1" />
-                                    {uiText(language, 'Verify', 'ยืนยันแทนผู้ใช้', '確認', '確認', '确认')}
+                                    {isPortable ? portableMarkVerifiedLabel : uiText(language, 'Verify', 'ยืนยันแทนผู้ใช้', '確認', '確認', '确认')}
                                   </button>
                                 )}
                               </div>
@@ -4002,7 +4029,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               <Wrench className="w-4 h-4 mr-2 text-brand-500" />
               {uiText(language, 'Internal Tools', 'Internal Tools', '内部ツール', '內部工具', '内部工具')}
             </h2>
-            <p className="text-xs text-slate-500 font-medium mt-1">{uiText(language, 'Admin-only utilities for email delivery checks and booking verification status changes.', 'Admin-only utilities for email delivery checks and booking verification status changes.', 'メールの配信確認と予約の利用確認ステータスを変更する管理者専用ツールです。', '限管理員使用，可測試郵件寄送及更改預約確認狀態。', '仅管理员可用，可测试邮件发送并更改预订确认状态。')}</p>
+            <p className="text-xs text-slate-500 font-medium mt-1">{isPortable ? uiText(language, 'Admin tools for checking email delivery and updating booking status.', 'เครื่องมือผู้ดูแลสำหรับตรวจสอบการส่งอีเมลและอัปเดตสถานะการจอง', 'メール配信の確認と予約ステータスの更新を行う管理者ツールです。', '供管理員檢查郵件寄送及更新預約狀態的工具。', '供管理员检查邮件发送和更新预订状态的工具。') : uiText(language, 'Admin-only utilities for email delivery checks and booking verification status changes.', 'Admin-only utilities for email delivery checks and booking verification status changes.', 'メールの配信確認と予約の利用確認ステータスを変更する管理者専用ツールです。', '限管理員使用，可測試郵件寄送及更改預約確認狀態。', '仅管理员可用，可测试邮件发送并更改预订确认状态。')}</p>
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-4 gap-5 p-5">
@@ -4106,7 +4133,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                   <Send className="w-4 h-4 mr-2 text-brand-500" />
                   {uiText(language, 'Force Booking Mail', 'Force Booking Mail', '予約メールを即時送信', '立即寄送預約郵件', '立即发送预订邮件')}
                 </h3>
-                <p className="text-xs text-slate-500 font-medium mt-1">{uiText(language, 'Send a booking verification email immediately without waiting for the 15-minute check-in window.', 'Send a booking verification email immediately without waiting for the 15-minute check-in window.', '15 分間のチェックイン受付期間を待たずに予約の利用確認メールを送信します。', '不必等到 15 分鐘的報到時段，即可立即寄送預約確認郵件。', '无需等待 15 分钟的签到时段，即可立即发送预订确认邮件。')}</p>
+                <p className="text-xs text-slate-500 font-medium mt-1">{isPortable ? uiText(language, 'Send the booking reminder now instead of waiting for its scheduled delivery.', 'ส่งอีเมลเตือนการจองทันทีโดยไม่ต้องรอเวลาที่กำหนด', '配信予定時刻を待たずに予約リマインダーを送信します。', '立即寄送預約提醒，無須等候排程時間。', '立即发送预订提醒，无需等待计划时间。') : uiText(language, 'Send a booking verification email immediately without waiting for the 15-minute check-in window.', 'Send a booking verification email immediately without waiting for the 15-minute check-in window.', '15 分間のチェックイン受付期間を待たずに予約の利用確認メールを送信します。', '不必等到 15 分鐘的報到時段，即可立即寄送預約確認郵件。', '无需等待 15 分钟的签到时段，即可立即发送预订确认邮件。')}</p>
               </div>
 
               <div>
@@ -4146,9 +4173,9 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               <div>
                 <h3 className="text-sm font-bold text-slate-900 flex items-center">
                   <ShieldCheck className="w-4 h-4 mr-2 text-brand-500" />
-                  {uiText(language, 'Booking Verify Status', 'Booking Verify Status', '予約の利用確認ステータス', '預約確認狀態', '预订确认状态')}
+                  {isPortable ? t.bookingStatus : uiText(language, 'Booking Verify Status', 'Booking Verify Status', '予約の利用確認ステータス', '預約確認狀態', '预订确认状态')}
                 </h3>
-                <p className="text-xs text-slate-500 font-medium mt-1">{uiText(language, 'Change the verification status for one booking or all current bookings.', 'Change the verification status for one booking or all current bookings.', '個別の予約または現在の全予約の利用確認ステータスを変更します。', '變更單筆預約或目前所有預約的確認狀態。', '更改单条预订或当前所有预订的确认状态。')}</p>
+                <p className="text-xs text-slate-500 font-medium mt-1">{isPortable ? uiText(language, 'Change the status of one booking or all current bookings.', 'เปลี่ยนสถานะการจองหนึ่งรายการหรือทุกรายการปัจจุบัน', '個別の予約または現在の全予約のステータスを変更します。', '變更單筆預約或目前所有預約的狀態。', '更改单条预订或当前所有预订的状态。') : uiText(language, 'Change the verification status for one booking or all current bookings.', 'Change the verification status for one booking or all current bookings.', '個別の予約または現在の全予約の利用確認ステータスを変更します。', '變更單筆預約或目前所有預約的確認狀態。', '更改单条预订或当前所有预订的确认状态。')}</p>
               </div>
 
               <div>

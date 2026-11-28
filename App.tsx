@@ -82,6 +82,7 @@ import {
 } from "./firebase";
 import { isBookingNoCheckIn, isBookingRoomInUse } from "./utils/bookingStatus";
 import type { BookingTimeRange } from "./utils/bookingRanges";
+import { getPortableBookingConfirmation } from "./utils/portableBookingPresentation";
 import { readDashboardPreferences, saveDashboardPreferences, type RoomFilter } from "./utils/dashboardPreferences";
 import {
   createPortableBooking,
@@ -721,6 +722,7 @@ const SmartRoomApplication: React.FC = () => {
   const [bookingConfirmationModal, setBookingConfirmationModal] = useState<{
     isOpen: boolean;
     message: string;
+    title?: string;
   }>({
     isOpen: false,
     message: "",
@@ -1510,8 +1512,9 @@ const SmartRoomApplication: React.FC = () => {
   };
 
   const handleVerifyBooking = async (id: string) => {
+    const isPortable = isPortableMailApiEnabled();
     try {
-      if (isPortableMailApiEnabled()) {
+      if (isPortable) {
         await runPortableAdminTool("update_booking_verify_status", {
           bookingIds: [id],
           targetStatus: "VERIFIED",
@@ -1551,7 +1554,9 @@ const SmartRoomApplication: React.FC = () => {
         ),
       );
       showNotification(
-        uiText(language, "Booking verified successfully", "ยืนยันการใช้งานห้องเรียบร้อยแล้ว", "利用を確認しました", "已確認使用會議室", "已确认使用会议室"),
+        isPortable
+          ? uiText(language, "Booking marked as verified.", "ทำเครื่องหมายการจองว่ายืนยันแล้ว", "予約を確認済みにしました。", "已將預約標記為已確認。", "已将预订标记为已确认。")
+          : uiText(language, "Booking verified successfully", "ยืนยันการใช้งานห้องเรียบร้อยแล้ว", "利用を確認しました", "已確認使用會議室", "已确认使用会议室"),
         "success",
       );
     } catch (e) {
@@ -2047,7 +2052,10 @@ const SmartRoomApplication: React.FC = () => {
             ...previous.filter(booking => !savedIds.has(booking.id)),
             ...portableBookings,
           ]);
-        } else if (newBookings.length === 1) {
+          setBookingConfirmationModal({ isOpen: true, ...getPortableBookingConfirmation(portableBookings, language) });
+          return true;
+        }
+        if (newBookings.length === 1) {
           await createFirestoreBookingWithConcurrency(firstBooking);
         } else {
           await httpsCallable(functions, "saveBookingWithConcurrency")({
@@ -2290,7 +2298,7 @@ const SmartRoomApplication: React.FC = () => {
 
         <BookingConfirmationModal
           isOpen={bookingConfirmationModal.isOpen}
-          title={uiText(language, "Booking confirmed", "ยืนยันการจองสำเร็จ", "予約が確定しました", "預約已確認", "预订已确认")}
+          title={bookingConfirmationModal.title ?? uiText(language, "Booking confirmed", "ยืนยันการจองสำเร็จ", "予約が確定しました", "預約已確認", "预订已确认")}
           message={bookingConfirmationModal.message}
           confirmText={uiText(language, "Confirm", "ยืนยัน", "確認", "確認", "确认")}
           closeLabel={
@@ -2733,7 +2741,7 @@ const SmartRoomApplication: React.FC = () => {
 
       <BookingConfirmationModal
         isOpen={bookingConfirmationModal.isOpen}
-        title={uiText(language, "Booking confirmed", "ยืนยันการจองสำเร็จ", "予約が確定しました", "預約已確認", "预订已确认")}
+        title={bookingConfirmationModal.title ?? uiText(language, "Booking confirmed", "ยืนยันการจองสำเร็จ", "予約が確定しました", "預約已確認", "预订已确认")}
         message={bookingConfirmationModal.message}
         confirmText={uiText(language, "Confirm", "ยืนยัน", "確認", "確認", "确认")}
         closeLabel={
