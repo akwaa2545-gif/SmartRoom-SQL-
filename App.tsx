@@ -87,6 +87,7 @@ import {
   createPortableBooking,
   createPortableBookingBatch,
   cancelPortableBooking,
+  archivePortableExpiredBooking,
   getPortableBookings,
   getPortableMaintenanceHistory,
   getPortableMascotAssignments,
@@ -459,7 +460,7 @@ const SmartRoomApplication: React.FC = () => {
   const expiredClosureCleanupKeysRef = useRef<Set<string>>(new Set());
   const noShowRequestIdsRef = useRef<Set<string>>(new Set());
   const bookingsRef = useRef<Booking[]>([]);
-  const portableAdminMutationVersion = useRef(0);
+  const portableBookingMutationVersion = useRef(0);
   useEffect(() => {
     bookingsRef.current = bookings;
   }, [bookings]);
@@ -620,6 +621,7 @@ const SmartRoomApplication: React.FC = () => {
   };
   const [roomsStatus, setRoomsStatus] = useState<"loading" | "ready" | "error">("loading");
   const [bookingsStatus, setBookingsStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [portableArchiveUnavailable, setPortableArchiveUnavailable] = useState(false);
   const [dashboardDataAttempt, setDashboardDataAttempt] = useState(0);
   const hasDashboardLoadError = roomsStatus === "error" || bookingsStatus === "error";
   const isInitialLoading = roomsStatus === "loading" || bookingsStatus === "loading";
@@ -812,7 +814,10 @@ const SmartRoomApplication: React.FC = () => {
             setRoomsStatus("ready");
           }
         } catch (cause) {
-          if (!controller.signal.aborted) handleError(cause);
+          if (!controller.signal.aborted) {
+            console.warn("Portable room refresh failed:", cause);
+            setRoomsStatus(status => status === "ready" ? status : "error");
+          }
         } finally {
           inFlight = false;
         }
@@ -916,20 +921,24 @@ const SmartRoomApplication: React.FC = () => {
         if (inFlight) return;
         inFlight = true;
         try {
-          const version = portableAdminMutationVersion.current;
+          const version = portableBookingMutationVersion.current;
           const { bookings: sqlBookings } = await getPortableBookings(controller.signal);
-          if (controller.signal.aborted || version !== portableAdminMutationVersion.current) return;
+          if (controller.signal.aborted || version !== portableBookingMutationVersion.current) return;
           const loadedBookings = sqlBookings
             .filter(
               (booking) =>
                 !deletedBookingIdsRef.current.has(booking.id) &&
-                booking.status !== BookingStatus.NO_SHOW,
+                booking.status !== BookingStatus.NO_SHOW &&
+                booking.status !== "MISSED_CHECK_IN",
             )
             .map(parsePortableBooking);
           setBookings(loadedBookings);
           setBookingsStatus("ready");
         } catch (cause) {
-          if (!controller.signal.aborted) handleError(cause);
+          if (!controller.signal.aborted) {
+            console.warn("Portable booking refresh failed:", cause);
+            setBookingsStatus(status => status === "ready" ? status : "error");
+          }
         } finally {
           inFlight = false;
         }
@@ -1040,8 +1049,59 @@ const SmartRoomApplication: React.FC = () => {
     );
   }, [dashboardDataAttempt]);
 
-  // 3. Archive and remove bookings that are not checked in within 15 minutes of scheduled start time.
   useEffect(() => {
+    if (!isPortableMailApiEnabled()) return;
+
+    const controller = new AbortController();
+    const retryAfter = new Map<string, number>();
+    let inFlight = false;
+    let unavailable = false;
+
+    const archiveMissedCheckIn = async () => {
+      if (inFlight || unavailable) return;
+      const now = Date.now();
+      for (const [id, deadline] of retryAfter) {
+        if (deadline <= now) retryAfter.delete(id);
+      }
+      const booking = bookingsRef.current.find(item =>
+        (item.status === BookingStatus.PENDING || item.status === BookingStatus.CONFIRMED) &&
+        !item.actualStartTime &&
+        now > item.startTime.getTime() + VERIFICATION_WINDOW_AFTER_MS &&
+        !retryAfter.has(item.id),
+      );
+      if (!booking) return;
+
+      inFlight = true;
+      retryAfter.set(booking.id, now + 60_000);
+      try {
+        const result = await archivePortableExpiredBooking(booking.id, controller.signal);
+        if (controller.signal.aborted || result?.archived !== true || result.bookingId !== booking.id) return;
+
+        portableBookingMutationVersion.current += 1;
+        setBookings(current => current.filter(item => item.id !== booking.id));
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        const status = (error as { status?: number } | null)?.status;
+        if (status === 404 || status === 405 || status === 501) {
+          unavailable = true;
+          setPortableArchiveUnavailable(true);
+        }
+        console.warn("Portable booking archive failed:", error);
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const timer = window.setInterval(() => void archiveMissedCheckIn(), 15_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  // 3. Archive and remove Firestore bookings that are not checked in within 15 minutes of scheduled start time.
+  useEffect(() => {
+    if (isPortableMailApiEnabled()) return;
     // FIX: archive ONE booking per tick to avoid Cloud Function rate limits.
     // bookingsRef.current stays fresh via a separate sync effect, no dependency needed here.
     const checkAutoCancellation = async () => {
@@ -1120,6 +1180,8 @@ const SmartRoomApplication: React.FC = () => {
 
   // 4. Clean up orphaned bookings (bookings where the room has been deleted)
   useEffect(() => {
+    // Portable room deletion owns booking cleanup in the same SQL transaction.
+    if (isPortableMailApiEnabled()) return;
     if (rooms.length > 0 && bookings.length > 0) {
       bookings.forEach(async (booking) => {
         const roomExists = rooms.some((r) => r.id === booking.roomId);
@@ -1139,6 +1201,8 @@ const SmartRoomApplication: React.FC = () => {
 
   // 5. Automatically reopen rooms after their temporary closure window ends.
   useEffect(() => {
+    // Portable availability uses the closure window returned by SQL.
+    if (isPortableMailApiEnabled()) return;
     rooms.forEach(async (room) => {
       if (!isRoomClosureExpired(room, roomStatusNow)) return;
 
@@ -1349,7 +1413,7 @@ const SmartRoomApplication: React.FC = () => {
       ...(fields && { fields: serializeBookingFields(fields) }),
     });
     const updated = parsePortableBooking(booking);
-    portableAdminMutationVersion.current += 1;
+    portableBookingMutationVersion.current += 1;
     setBookings(current => current.map(previous =>
       previous.id === updated.id ? { ...previous, ...updated, canCancel: previous.canCancel } : previous,
     ));
@@ -1794,9 +1858,6 @@ const SmartRoomApplication: React.FC = () => {
   };
 
   const markBookingNoShow = async (bookingId: string) => {
-    if (isPortableMailApiEnabled()) {
-      return;
-    }
     const markNoShow = httpsCallable(functions, "markBookingNoShow");
     await markNoShow({ bookingId });
   };
@@ -2554,6 +2615,11 @@ const SmartRoomApplication: React.FC = () => {
 
       {/* Main Content */}
       <main className="flex-1 min-w-0 p-6 pt-20 md:p-8 overflow-y-auto">
+        {currentView === "dashboard" && portableArchiveUnavailable && (
+          <p role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+            {uiText(language, "The Portable API does not support automatic no-show archiving. Unarchived bookings stay on the schedule.", "Portable API ไม่รองรับการจัดเก็บรายการที่ไม่ได้เช็กอินโดยอัตโนมัติ รายการที่ยังไม่ได้จัดเก็บจะยังแสดงในตาราง", "Portable APIは未チェックインの予約の自動アーカイブに対応していません。未処理の予約は予定表に残ります。", "Portable API 不支援自動封存未簽到的預約。尚未封存的預約會保留在行程表上。", "Portable API 不支持自动归档未签到的预订。尚未归档的预订会保留在日程表上。")}
+          </p>
+        )}
         {currentView === "dashboard" &&
           (hasDashboardLoadError ? (
             <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">

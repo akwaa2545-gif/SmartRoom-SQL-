@@ -230,7 +230,11 @@ const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
     headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...(init?.headers || {}) },
   });
   const payload = await response.json().catch(() => ({})) as { success?: boolean; data?: T; error?: { message?: string } };
-  if (!response.ok || !payload.success) throw new Error(payload.error?.message || 'Portable mail API request failed.');
+  if (!response.ok || !payload.success) {
+    throw Object.assign(new Error(payload.error?.message || 'Portable mail API request failed.'), {
+      status: response.status,
+    });
+  }
   return payload.data as T;
 };
 
@@ -260,7 +264,8 @@ export const cancelPortableBooking = (bookingId: string, token?: string) => requ
   notificationStatus: 'sent' | 'failed';
   notificationError?: string;
 }>('/api/bookings/cancel', { method: 'POST', body: JSON.stringify({ bookingId, token }) });
-export const archivePortableExpiredBooking = (bookingId: string) => request<{ bookingId: string; archived: boolean }>(`/api/bookings/${encodeURIComponent(bookingId)}/archive-expired`, { method: 'POST' });
+export const archivePortableExpiredBooking = (bookingId: string, signal?: AbortSignal) =>
+  request<{ bookingId: string; archived: boolean }>(`/api/bookings/${encodeURIComponent(bookingId)}/archive-expired`, { method: 'POST', signal });
 export const getPortableMaintenanceHistory = () => request<{ history: PortableMaintenanceHistoryRecord[] }>('/api/room-maintenance-history');
 export const getPortableLeaderboard = () => request<PortableLeaderboard>('/api/leaderboard');
 export const getPortableMascotAssignments = async (): Promise<MascotAssignments> => {

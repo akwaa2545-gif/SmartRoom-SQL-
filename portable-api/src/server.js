@@ -12,6 +12,7 @@ const { getConfig } = require("./config");
 const { createHealthResponse } = require("./health");
 const { createSqlBookingService } = require("./booking-creation");
 const { createSqlAdminBookingService } = require("./admin-booking");
+const { archiveExpiredSqlBooking } = require("./booking-archive");
 const {
   currentBangkokMonth,
   leaderboardEntries,
@@ -733,7 +734,11 @@ async function listSqlBookings(from, end, requesterUid) {
       return [];
     }
   });
-  return [...activeBookings, ...missedCheckIns].sort(
+  const archivedIds = new Set(missedCheckIns.map(booking => booking.id));
+  const currentBookings = activeBookings.filter(booking =>
+    booking.status !== "NO_SHOW" || !archivedIds.has(booking.id));
+  const currentIds = new Set(currentBookings.map(booking => booking.id));
+  return [...currentBookings, ...missedCheckIns.filter(booking => !currentIds.has(booking.id))].sort(
     (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime() || a.id.localeCompare(b.id),
   );
 }
@@ -3021,71 +3026,6 @@ async function listAdminEmailHistory(limitValue) {
   }));
 }
 
-function missedCheckInArchive(bookingId, booking) {
-  return {
-    ...booking,
-    id: bookingId,
-    originalBookingId: bookingId,
-    originalStatus: booking.status || "",
-    status: "MISSED_CHECK_IN",
-    missedCheckInAt: new Date().toISOString(),
-    archivedAt: new Date().toISOString(),
-    archivedReason: "Missed check-in window",
-    archivedFromPath: `bookings/${bookingId}`,
-    createdAt: booking.createdAt || new Date().toISOString(),
-  };
-}
-
-async function archiveExpiredBooking(bookingId) {
-  const id = assertBookingId(bookingId);
-  const transaction = new sql.Transaction(pool);
-  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
-  try {
-    const result = await transaction
-      .request()
-      .input("bookingId", sql.NVarChar(128), id)
-      .query(
-        "SELECT TOP 1 * FROM dbo.Bookings WITH (UPDLOCK, HOLDLOCK) WHERE Id = @bookingId;",
-      );
-    const booking = sqlBookingFromRecord(result.recordset[0]);
-    if (!booking) {
-      const history = await transaction
-        .request()
-        .input("bookingId", sql.NVarChar(128), id)
-        .query(
-          "SELECT TOP 1 Id FROM dbo.MissedCheckInHistory WHERE Id = @bookingId;",
-        );
-      await transaction.commit();
-      return history.recordset.length > 0;
-    }
-    if (
-      ["REJECTED", "VERIFIED", "NO_SHOW"].includes(booking.status) ||
-      booking.actualStartTime ||
-      getCheckInWindowState(booking).state !== "expired"
-    ) {
-      await transaction.commit();
-      return false;
-    }
-    const payload = JSON.stringify(
-      missedCheckInArchive(id, sqlBookingFromRecord(result.recordset[0])),
-    );
-    await transaction
-      .request()
-      .input("id", sql.NVarChar(128), id)
-      .input("payload", sql.NVarChar(sql.MAX), payload)
-      .query(`MERGE dbo.MissedCheckInHistory WITH (HOLDLOCK) AS target
-        USING (SELECT @id AS Id) AS source ON target.Id = source.Id
-        WHEN NOT MATCHED THEN INSERT (Id, OriginalBookingId, Payload, ArchivedAt, ArchiveReason)
-          VALUES (@id, @id, @payload, SYSUTCDATETIME(), N'Missed check-in window');
-        DELETE FROM dbo.Bookings WHERE Id = @id;`);
-    await transaction.commit();
-    return true;
-  } catch (cause) {
-    await transaction.rollback().catch(() => undefined);
-    throw cause;
-  }
-}
-
 async function finalizePastIncompleteSqlBookings() {
   const todayStart = currentBangkokDayStart();
   const connection = await pool.connect();
@@ -3563,7 +3503,12 @@ const requestHandler = async (request, response) => {
       const bookingId = decodeURIComponent(url.pathname.split("/")[3]);
       return json(response, 200, {
         success: true,
-        data: { bookingId, archived: await archiveExpiredBooking(bookingId) },
+        data: {
+          bookingId,
+          archived: await archiveExpiredSqlBooking({
+            sql, pool, lockBooking: acquireBookingTransactionLock, mapBooking: sqlBookingFromRecord,
+          }, bookingId),
+        },
       });
     }
     if (
