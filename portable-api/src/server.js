@@ -11,6 +11,7 @@ const { getConfig } = require("./config");
 const { createHealthResponse } = require("./health");
 const { createSqlBookingService } = require("./booking-creation");
 const { createSqlBookingManagementService, encodeBookingVersion } = require("./booking-management");
+const { createNotificationQueueClaims } = require("./notification-queue");
 const { createSqlAdminBookingService } = require("./admin-booking");
 const { archiveExpiredSqlBooking } = require("./booking-archive");
 const { ADMIN_DELETION_REASON, bookingIsNotDeleted, deleteSqlBooking } = require("./booking-deletion");
@@ -64,6 +65,7 @@ const {
   createBatch: createSqlBookingBatch,
 } = createSqlBookingService({ sql, pool, yageoDomain: config.yageoDomain });
 const manageSqlBooking = createSqlBookingManagementService({ sql, pool, lockBooking: acquireBookingTransactionLock });
+const { claimDueVerificationEmails, claimBookingManagementNotification } = createNotificationQueueClaims({ sql, pool });
 const mutateSqlAdminBooking = createSqlAdminBookingService({
   sql, pool, yageoDomain: config.yageoDomain, lockBooking: acquireBookingTransactionLock,
 });
@@ -1561,22 +1563,6 @@ async function enqueueVerificationEmail(bookingId, scheduledAt) {
       WHEN NOT MATCHED THEN INSERT (BookingId, ScheduledAt, Status) VALUES (source.BookingId, source.ScheduledAt, N'queued');`);
 }
 
-async function claimDueVerificationEmails(limitValue = 20) {
-  const connection = await pool.connect();
-  await connection.request().query(`UPDATE dbo.EmailQueue
-    SET Status = N'queued', ProcessingStartedAt = NULL, LastError = N'Email worker lease expired; delivery will be retried.', UpdatedAt = SYSUTCDATETIME()
-    WHERE Status = N'processing' AND ProcessingStartedAt < DATEADD(minute, -10, SYSUTCDATETIME());`);
-  const result = await connection.request().input("limit", sql.Int, limitValue)
-    .query(`;WITH due AS (
-      SELECT TOP (@limit) * FROM dbo.EmailQueue WITH (UPDLOCK, READPAST, ROWLOCK)
-      WHERE Status = N'queued' AND ScheduledAt <= SYSUTCDATETIME()
-      ORDER BY ScheduledAt ASC
-    )
-    UPDATE due SET Status = N'processing', ProcessingStartedAt = SYSUTCDATETIME(), AttemptCount = AttemptCount + 1, UpdatedAt = SYSUTCDATETIME()
-    OUTPUT inserted.BookingId;`);
-  return result.recordset.map((record) => record.BookingId);
-}
-
 async function cancelQueuedVerificationEmail(bookingId) {
   const connection = await pool.connect();
   await connection.request().input("bookingId", sql.NVarChar(128), bookingId)
@@ -2323,16 +2309,7 @@ async function sendBookingCancellationNotification(
 }
 
 async function processBookingManagementNotifications() {
-  const connection = await pool.connect();
-  await connection.request().query(`UPDATE dbo.BookingManagementActions SET NotificationState = N'uncertain', CompletedAt = SYSUTCDATETIME()
-    WHERE NotificationState = N'processing' AND ClaimedAt < DATEADD(minute, -10, SYSUTCDATETIME());`);
-  const { recordset } = await connection.request().query(`;WITH nextEvent AS (
-      SELECT TOP 1 * FROM dbo.BookingManagementActions WITH (UPDLOCK, READPAST, ROWLOCK)
-      WHERE NotificationState = N'queued' ORDER BY CreatedAt, EventId
-    )
-    UPDATE nextEvent SET NotificationState = N'processing', ClaimedAt = SYSUTCDATETIME()
-      OUTPUT inserted.BookingId, inserted.EventId, inserted.OriginalEndTime, inserted.ResultJson, inserted.NotificationPayload;`);
-  const event = recordset[0];
+  const event = await claimBookingManagementNotification();
   if (!event) return;
 
   let state = "failed";
@@ -2345,6 +2322,7 @@ async function processBookingManagementNotifications() {
     );
     state = notification.notificationStatus === "sent" ? "accepted" : notification.deliveryUncertain ? "uncertain" : "failed";
   } finally {
+    const connection = await pool.connect();
     await connection.request().input("eventId", sql.UniqueIdentifier, event.EventId)
       .input("state", sql.NVarChar(20), state)
       .query(`UPDATE dbo.BookingManagementActions SET NotificationState = @state, CompletedAt = SYSUTCDATETIME()
