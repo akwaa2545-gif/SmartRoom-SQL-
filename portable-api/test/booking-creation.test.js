@@ -63,7 +63,25 @@ function fixture({ conflictAt, queueFailureAt } = {}) {
             if (command.includes("INSERT INTO dbo.Bookings")) {
               events.push(`booking:${fields.id}`);
               transaction.bookings.push(fields);
-              return {};
+              if (!command.includes("OUTPUT inserted.")) return {};
+              return { recordset: [{
+                id: fields.id,
+                roomId: fields.roomId,
+                title: fields.title,
+                organizer: fields.organizer,
+                department: fields.department,
+                employeeId: fields.employeeId,
+                deskNumber: fields.deskNumber,
+                email: fields.email,
+                emailDisplayName: fields.displayName,
+                emailJobTitle: fields.jobTitle,
+                emailDepartment: fields.emailDepartment,
+                startTime: fields.startTime,
+                endTime: fields.endTime,
+                createdAt: new Date("2026-01-01T00:00:00Z"),
+                status: "CONFIRMED",
+                verificationEmailStatus: "queued",
+              }] };
             }
             assert.match(command, /INSERT INTO dbo\.EmailQueue/);
             events.push(`email:${fields.bookingId}`);
@@ -162,4 +180,36 @@ test("preserves the single booking response and reminder schedule", async () => 
   assert.equal(result.booking.verificationEmailStatus, "queued");
   assert.equal(result.status, "queued");
   assert.equal(result.scheduledAt, savedBookings[0].scheduledAt.toISOString());
+});
+
+const employeeDetails = {
+  organizer: "Sample Employee",
+  department: "IT",
+  employeeId: "TEST-01",
+  deskNumber: "TEST-02",
+  emailDisplayName: "Sample Directory Name",
+  emailJobTitle: "Systems Analyst",
+  emailDepartment: "Information Technology",
+};
+
+function assertEmployeeDetails(response, expected) {
+  const details = Object.fromEntries(Object.keys(expected).map(key => [key, response[key]]));
+  assert.deepEqual(details, expected);
+  assert.equal(response.createdAt, "2026-01-01T00:00:00.000Z");
+}
+
+test("returns saved employee details immediately for a single booking", async () => {
+  const { createSingle } = fixture();
+  const { booking } = await createSingle({ ...first, ...employeeDetails, emailJobTitle: "  Systems Analyst  " }, "user-1");
+  assertEmployeeDetails(booking, employeeDetails);
+});
+
+test("returns each range's saved employee details immediately for a batch", async () => {
+  const { createBatch } = fixture();
+  const otherDetails = { ...employeeDetails, emailJobTitle: "Test Coordinator", emailDepartment: "" };
+  const { bookings } = await createBatch({
+    bookings: [{ ...first, ...employeeDetails }, { ...second, ...otherDetails }],
+  }, "user-1");
+  assertEmployeeDetails(bookings[0], employeeDetails);
+  assertEmployeeDetails(bookings[1], otherDetails);
 });

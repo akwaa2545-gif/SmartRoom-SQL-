@@ -2041,13 +2041,9 @@ const SmartRoomApplication: React.FC = () => {
           const saved = serialized.length === 1
             ? [(await createPortableBooking(serialized[0])).booking]
             : (await createPortableBookingBatch(serialized)).bookings;
-          const portableBookings = saved.map(record => ({
-            ...record,
-            startTime: new Date(String(record.startTime)),
-            endTime: new Date(String(record.endTime)),
-            createdAt: record.createdAt ? new Date(String(record.createdAt)) : new Date(),
-          }) as Booking);
+          const portableBookings = saved.map(parsePortableBooking);
           const savedIds = new Set(portableBookings.map(booking => booking.id));
+          portableBookingMutationVersion.current += 1;
           setBookings(previous => [
             ...previous.filter(booking => !savedIds.has(booking.id)),
             ...portableBookings,

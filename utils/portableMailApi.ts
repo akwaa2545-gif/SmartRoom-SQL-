@@ -58,7 +58,7 @@ export interface PortableRoom {
   closureEndTime?: number;
 }
 
-/** JSON representation returned by the SQL-backed booking read endpoint. */
+/** JSON representation of a SQL-backed booking. */
 export interface PortableBooking {
   id: string;
   roomId: string;
@@ -365,9 +365,10 @@ export const getPortableAdminEmailHistory = async () => {
   if (!response.ok || !result.success) throw new Error(result.error?.message || 'Email history request failed.');
   return result.data?.history || [];
 };
-export const createPortableBooking = (booking: Record<string, unknown>) => request<{ booking: Record<string, unknown>; status: 'sent' | 'failed'; emailError?: string }>('/api/bookings', { method: 'POST', body: JSON.stringify(booking) });
+export const createPortableBooking = (booking: Record<string, unknown>) =>
+  request<{ booking: PortableBooking; status: 'queued'; scheduledAt: string }>('/api/bookings', { method: 'POST', body: JSON.stringify(booking) });
 export const createPortableBookingBatch = (bookings: Record<string, unknown>[]) =>
-  request<{ bookings: Record<string, unknown>[] }>('/api/bookings/batch', { method: 'POST', body: JSON.stringify({ bookings }) });
+  request<{ bookings: PortableBooking[] }>('/api/bookings/batch', { method: 'POST', body: JSON.stringify({ bookings }) });
 export const getPortableVerificationContext = (bookingId: string, token: string) => request<PortableVerificationContext>(`/api/bookings/${encodeURIComponent(bookingId)}/verification-context?token=${encodeURIComponent(token)}`);
 export const searchPortableMailboxes = (query: string) => request<{ users?: PortableMailboxUser[] }>(`/api/mailboxes?query=${encodeURIComponent(query)}`);
 export const lookupPortableMailbox = (email: string) => request<PortableMailboxLookupResponse>('/api/mailboxes/lookup', { method: 'POST', body: JSON.stringify({ email }) });

@@ -119,31 +119,12 @@ function parseBatch(input, yageoDomain) {
   return bookings;
 }
 
-function bookingResponse({
-  id,
-  roomId,
-  title,
-  organizer,
-  department,
-  employeeId,
-  deskNumber,
-  email,
-  startTime,
-  endTime,
-}) {
+function bookingResponse(booking) {
   return {
-    id,
-    roomId,
-    title,
-    organizer,
-    department,
-    employeeId,
-    deskNumber,
-    email,
-    startTime: startTime.toISOString(),
-    endTime: endTime.toISOString(),
-    status: "CONFIRMED",
-    verificationEmailStatus: "queued",
+    ...booking,
+    startTime: booking.startTime.toISOString(),
+    endTime: booking.endTime.toISOString(),
+    createdAt: booking.createdAt.toISOString(),
   };
 }
 
@@ -215,7 +196,7 @@ async function writeBooking(sql, transaction, booking, requesterUid) {
     closesAt,
   } = booking;
   await assertBookingSlotAvailable(sql, transaction, booking);
-  await transaction
+  const saved = await transaction
     .request()
     .input("id", sql.NVarChar(128), id)
     .input("roomId", sql.NVarChar(128), roomId)
@@ -234,6 +215,11 @@ async function writeBooking(sql, transaction, booking, requesterUid) {
     .input("scheduledAt", sql.DateTime2, scheduledAt)
     .input("closedAt", sql.DateTime2, closesAt)
     .query(`INSERT INTO dbo.Bookings (Id, RoomId, Title, Organizer, Department, EmployeeId, DeskNumber, Email, EmailDisplayName, EmailJobTitle, EmailDepartment, CreatedByUid, StartTime, EndTime, VerificationEmailStatus, VerificationEmailScheduledAt, VerificationWindowOpenedAt, VerificationWindowClosedAt, VerificationTokenHash, VerificationTokenCreatedAt, VerificationTokenExpiresAt)
+      OUTPUT inserted.Id AS id, inserted.RoomId AS roomId, inserted.Title AS title, inserted.Organizer AS organizer,
+        inserted.Department AS department, inserted.EmployeeId AS employeeId, inserted.DeskNumber AS deskNumber,
+        inserted.Email AS email, inserted.EmailDisplayName AS emailDisplayName, inserted.EmailJobTitle AS emailJobTitle,
+        inserted.EmailDepartment AS emailDepartment, inserted.StartTime AS startTime, inserted.EndTime AS endTime,
+        inserted.CreatedAt AS createdAt, inserted.Status AS status, inserted.VerificationEmailStatus AS verificationEmailStatus
       VALUES (@id, @roomId, @title, @organizer, @department, @employeeId, @deskNumber, @email, @displayName, @jobTitle, @emailDepartment, @createdByUid, @startTime, @endTime, N'queued', @scheduledAt, @scheduledAt, @closedAt, NULL, NULL, NULL);`);
   await transaction
     .request()
@@ -241,6 +227,7 @@ async function writeBooking(sql, transaction, booking, requesterUid) {
     .input("scheduledAt", sql.DateTime2, scheduledAt)
     .query(`INSERT INTO dbo.EmailQueue (BookingId, ScheduledAt, Status)
       VALUES (@bookingId, @scheduledAt, N'queued');`);
+  return bookingResponse(saved.recordset[0]);
 }
 
 function createSqlBookingService({ sql, pool, yageoDomain }) {
@@ -249,10 +236,12 @@ function createSqlBookingService({ sql, pool, yageoDomain }) {
     await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
     try {
       await lockBookingRoom(sql, transaction, bookings[0].roomId);
+      const savedBookings = [];
       for (const booking of bookings) {
-        await writeBooking(sql, transaction, booking, requesterUid);
+        savedBookings.push(await writeBooking(sql, transaction, booking, requesterUid));
       }
       await transaction.commit();
+      return savedBookings;
     } catch (cause) {
       await transaction.rollback().catch(() => undefined);
       throw cause;
@@ -262,9 +251,9 @@ function createSqlBookingService({ sql, pool, yageoDomain }) {
   return {
     async createSingle(input, requesterUid) {
       const booking = parseBooking(input, yageoDomain);
-      await writeBookings([booking], requesterUid);
+      const [savedBooking] = await writeBookings([booking], requesterUid);
       return {
-        booking: bookingResponse(booking),
+        booking: savedBooking,
         status: "queued",
         scheduledAt: booking.scheduledAt.toISOString(),
       };
@@ -272,8 +261,7 @@ function createSqlBookingService({ sql, pool, yageoDomain }) {
 
     async createBatch(input, requesterUid) {
       const bookings = parseBatch(input, yageoDomain);
-      await writeBookings(bookings, requesterUid);
-      return { bookings: bookings.map(bookingResponse) };
+      return { bookings: await writeBookings(bookings, requesterUid) };
     },
   };
 }
