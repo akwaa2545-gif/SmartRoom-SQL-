@@ -13,6 +13,7 @@ const { createHealthResponse } = require("./health");
 const { createSqlBookingService } = require("./booking-creation");
 const { createSqlAdminBookingService } = require("./admin-booking");
 const { archiveExpiredSqlBooking } = require("./booking-archive");
+const { ADMIN_DELETION_REASON, bookingIsNotDeleted, deleteSqlBooking } = require("./booking-deletion");
 const { createSqlAdminUserService } = require("./admin-users");
 const {
   currentBangkokMonth,
@@ -701,8 +702,9 @@ async function listSqlBookings(from, end, requesterUid) {
       VerificationEmailStatus, VerificationEmailScheduledAt,
       VerificationWindowOpenedAt, VerificationWindowClosedAt,
       CASE WHEN CreatedByUid = @requesterUid THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END AS CanCancel
-    FROM dbo.Bookings
-    WHERE (@from IS NULL OR EndTime >= @from)
+    FROM dbo.Bookings AS b
+    WHERE ${bookingIsNotDeleted("b.Id")}
+      AND (@from IS NULL OR EndTime >= @from)
       AND (@end IS NULL OR StartTime <= @end)
     ORDER BY StartTime ASC, Id ASC;`;
   const result = await connection
@@ -714,7 +716,7 @@ async function listSqlBookings(from, end, requesterUid) {
   const activeBookings = result.recordset.map(sqlBookingAvailabilityForClient);
   const historyResult = await connection
     .request()
-    .query("SELECT Id, Payload FROM dbo.MissedCheckInHistory ORDER BY ArchivedAt DESC;");
+    .query(`SELECT Id, Payload FROM dbo.MissedCheckInHistory WHERE ArchiveReason <> N'${ADMIN_DELETION_REASON}' ORDER BY ArchivedAt DESC;`);
   const missedCheckIns = historyResult.recordset.flatMap((record) => {
     try {
       const payload = JSON.parse(record.Payload);
@@ -1620,7 +1622,8 @@ async function enqueueVerificationEmail(bookingId, scheduledAt) {
     .input("bookingId", sql.NVarChar(128), bookingId)
     .input("scheduledAt", sql.DateTime2, scheduledAt)
     .query(`MERGE dbo.EmailQueue WITH (HOLDLOCK) AS target
-      USING (SELECT @bookingId AS BookingId, @scheduledAt AS ScheduledAt) AS source
+      USING (SELECT @bookingId AS BookingId, @scheduledAt AS ScheduledAt
+        WHERE ${bookingIsNotDeleted("@bookingId")}) AS source
       ON target.BookingId = source.BookingId
       WHEN MATCHED THEN UPDATE SET ScheduledAt = source.ScheduledAt, Status = N'queued', ProcessingStartedAt = NULL, LastError = NULL, UpdatedAt = SYSUTCDATETIME()
       WHEN NOT MATCHED THEN INSERT (BookingId, ScheduledAt, Status) VALUES (source.BookingId, source.ScheduledAt, N'queued');`);
@@ -1674,7 +1677,8 @@ async function claimImmediateVerificationEmail(bookingId) {
     .request()
     .input("bookingId", sql.NVarChar(128), bookingId)
     .query(`MERGE dbo.EmailQueue WITH (HOLDLOCK) AS target
-      USING (SELECT @bookingId AS BookingId) AS source ON target.BookingId = source.BookingId
+      USING (SELECT @bookingId AS BookingId WHERE ${bookingIsNotDeleted("@bookingId")}) AS source
+      ON target.BookingId = source.BookingId
       WHEN MATCHED AND target.Status <> N'processing' THEN UPDATE SET Status = N'processing', ScheduledAt = SYSUTCDATETIME(), ProcessingStartedAt = SYSUTCDATETIME(), AttemptCount = AttemptCount + 1, LastError = NULL, UpdatedAt = SYSUTCDATETIME()
       WHEN NOT MATCHED THEN INSERT (BookingId, ScheduledAt, Status, AttemptCount, ProcessingStartedAt) VALUES (source.BookingId, SYSUTCDATETIME(), N'processing', 1, SYSUTCDATETIME())
       OUTPUT inserted.BookingId;`);
@@ -1694,7 +1698,7 @@ async function loadSqlBooking(bookingId) {
     .query(`SELECT TOP 1 b.*, r.Name AS RoomName
       FROM dbo.Bookings AS b
       LEFT JOIN dbo.Rooms AS r ON r.Id = b.RoomId
-      WHERE b.Id = @bookingId;`);
+      WHERE b.Id = @bookingId AND ${bookingIsNotDeleted("b.Id")};`);
   return sqlBookingFromRecord(result.recordset[0]);
 }
 
@@ -2023,7 +2027,7 @@ async function forceSendBookingEmail(bookingId, username) {
       .query(`SELECT TOP 1 b.*, r.Name AS RoomName
         FROM dbo.Bookings AS b WITH (UPDLOCK, HOLDLOCK)
         LEFT JOIN dbo.Rooms AS r ON r.Id = b.RoomId
-        WHERE b.Id = @bookingId;`);
+        WHERE b.Id = @bookingId AND ${bookingIsNotDeleted("b.Id")};`);
     const booking = sqlBookingFromRecord(result.recordset[0]);
     if (!booking)
       throw new ApiError(404, "booking-not-found", "Booking was not found.");
@@ -2076,11 +2080,11 @@ async function updateBookingVerificationStatus(input) {
       (next, id, index) => next.input(`id${index}`, sql.NVarChar(128), id),
       request,
     );
-  const where = allBookings ? "" : ` WHERE Id IN (${idParameters.join(", ")})`;
+  const where = ` WHERE ${bookingIsNotDeleted("b.Id")}${allBookings ? "" : ` AND b.Id IN (${idParameters.join(", ")})`}`;
   const existing = allBookings
     ? null
     : await addIdParameters(connection.request()).query(
-        `SELECT Id FROM dbo.Bookings${where};`,
+        `SELECT Id FROM dbo.Bookings AS b${where};`,
       );
   const existingIds = new Set(
     (existing?.recordset || []).map((record) => record.Id),
@@ -2095,7 +2099,7 @@ async function updateBookingVerificationStatus(input) {
         ? `Status = N'NO_SHOW', VerifiedAt = NULL, ActualStartTime = NULL, VerificationTokenHash = NULL, VerificationTokenCreatedAt = NULL, VerificationTokenExpiresAt = NULL, UpdatedAt = SYSUTCDATETIME()`
         : `Status = N'CONFIRMED', VerifiedAt = NULL, ActualStartTime = NULL, UpdatedAt = SYSUTCDATETIME()`;
   const result = await addIdParameters(connection.request()).query(
-    `UPDATE dbo.Bookings SET ${update}${where}; SELECT @@ROWCOUNT AS UpdatedCount;`,
+    `UPDATE b SET ${update} FROM dbo.Bookings AS b${where}; SELECT @@ROWCOUNT AS UpdatedCount;`,
   );
   return { updatedCount: result.recordset[0]?.UpdatedCount || 0, missingIds };
 }
@@ -2395,45 +2399,6 @@ async function acquireBookingTransactionLock(transaction, bookingId) {
   }
 }
 
-async function deleteSqlBooking(input) {
-  const bookingId = assertBookingId(input.bookingId);
-  const transaction = new sql.Transaction(pool);
-  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
-  try {
-    await acquireBookingTransactionLock(transaction, bookingId);
-    const existing = await transaction
-      .request()
-      .input("bookingId", sql.NVarChar(128), bookingId)
-      .query(
-        "SELECT TOP 1 Id FROM dbo.Bookings WITH (UPDLOCK, HOLDLOCK) WHERE Id = @bookingId;",
-      );
-    if (!existing.recordset.length)
-      throw new ApiError(404, "booking-not-found", "Booking was not found.");
-
-    const deletedQueue = await transaction
-      .request()
-      .input("bookingId", sql.NVarChar(128), bookingId)
-      .query(
-        "DELETE FROM dbo.EmailQueue WHERE BookingId = @bookingId; SELECT @@ROWCOUNT AS DeletedCount;",
-      );
-    await transaction
-      .request()
-      .input("bookingId", sql.NVarChar(128), bookingId)
-      .query("DELETE FROM dbo.Bookings WHERE Id = @bookingId;");
-
-    await transaction.commit();
-    return {
-      bookingId,
-      deleted: true,
-      deletedQueuedVerificationEmail:
-        (deletedQueue.recordset[0]?.DeletedCount || 0) > 0,
-    };
-  } catch (cause) {
-    await transaction.rollback().catch(() => undefined);
-    throw cause;
-  }
-}
-
 async function sendBookingCancellationNotification(
   bookingId,
   originalBooking,
@@ -2534,7 +2499,7 @@ async function cancelSqlBooking(input, requesterUid) {
       .query(`SELECT TOP 1 b.*, r.Name AS RoomName
         FROM dbo.Bookings AS b WITH (UPDLOCK, HOLDLOCK)
         LEFT JOIN dbo.Rooms AS r ON r.Id = b.RoomId
-        WHERE b.Id = @bookingId;`);
+        WHERE b.Id = @bookingId AND ${bookingIsNotDeleted("b.Id")};`);
     booking = sqlBookingFromRecord(result.recordset[0]);
     if (!booking)
       throw new ApiError(404, "booking-not-found", "Booking was not found.");
@@ -2984,7 +2949,13 @@ async function runAdminTool(session, input) {
   }
   if (tool === "delete_booking" || tool === "delete_booking_as_admin") {
     requireSuperAdmin();
-    return deleteSqlBooking(payload);
+    try {
+      return await deleteSqlBooking({ sql, pool, lockBooking: acquireBookingTransactionLock }, payload.bookingId, session.username);
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      console.error("SQL booking deletion failed:", error.message);
+      throw new ApiError(500, "booking-delete-failed", "The Portable API could not save the deletion. Try again.");
+    }
   }
   if (tool === "save_email_mascot_assignment") {
     requireSuperAdmin();
@@ -3272,8 +3243,11 @@ async function verifySqlBookingToken(input) {
       .request()
       .input("bookingId", sql.NVarChar(128), assertBookingId(bookingId))
       .query(
-        `SELECT TOP 1 * FROM dbo.Bookings WITH (UPDLOCK, HOLDLOCK) WHERE Id = @bookingId;`,
+        `SELECT TOP 1 b.*, CASE WHEN ${bookingIsNotDeleted("b.Id")} THEN 0 ELSE 1 END AS IsAdminDeleted
+         FROM dbo.Bookings AS b WITH (UPDLOCK, HOLDLOCK) WHERE b.Id = @bookingId;`,
       );
+    if (result.recordset[0]?.IsAdminDeleted)
+      throw new ApiError(404, "booking-not-found", "Booking was not found.");
     const booking = sqlBookingFromRecord(result.recordset[0]);
     if (!booking) {
       await transaction.rollback();

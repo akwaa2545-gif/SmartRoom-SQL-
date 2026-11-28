@@ -354,6 +354,9 @@ export const createPortableAdminUser = (input: Pick<PortableAdminUser, 'username
   runPortableAdminTool<{ user: PortableAdminUser }>('create_admin_user', input);
 export const deletePortableAdminUser = (id: string) =>
   runPortableAdminTool<{ id: string; deleted: true }>('delete_admin_user', { id });
+
+export const deletePortableAdminBooking = (bookingId: string) =>
+  runPortableAdminTool<{ bookingId: string; deleted: boolean }>('delete_booking', { bookingId });
 export const getPortableAdminEmailHistory = async () => {
   if (!adminSessionToken) throw new Error('Please sign in to Admin again.');
   const response = await fetchFromApi('/api/admin/email-history?limit=200', { headers: { authorization: `Bearer ${adminSessionToken}` } });

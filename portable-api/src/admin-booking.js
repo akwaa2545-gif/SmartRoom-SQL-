@@ -1,4 +1,5 @@
 const { lockBookingRoom, assertBookingSlotAvailable } = require("./booking-creation");
+const { bookingIsNotDeleted } = require("./booking-deletion");
 const {
   ApiError, assertBookingId, assertYageoEmail, currentBangkokDayStart,
   getCheckInWindowState, optionalText, parseBookingTime, requiredText,
@@ -56,7 +57,7 @@ function createSqlAdminBookingService({ sql, pool, yageoDomain, lockBooking }) {
 
     const connection = await pool.connect();
     const lookup = await connection.request().input("bookingId", sql.NVarChar(128), bookingId)
-      .query("SELECT RoomId FROM dbo.Bookings WHERE Id = @bookingId;");
+      .query(`SELECT b.RoomId FROM dbo.Bookings AS b WHERE b.Id = @bookingId AND ${bookingIsNotDeleted("b.Id")};`);
     const originalRoomId = lookup.recordset[0]?.RoomId;
     if (!originalRoomId) throw new ApiError(404, "booking-not-found", "Booking was not found.");
     const targetRoomId = fields.roomId === undefined ? originalRoomId : assertBookingId(fields.roomId);
@@ -70,7 +71,8 @@ function createSqlAdminBookingService({ sql, pool, yageoDomain, lockBooking }) {
       }
       await lockBooking(transaction, bookingId);
       const locked = await transaction.request().input("bookingId", sql.NVarChar(128), bookingId)
-        .query("SELECT * FROM dbo.Bookings WITH (UPDLOCK, HOLDLOCK) WHERE Id = @bookingId;");
+        .query(`SELECT b.* FROM dbo.Bookings AS b WITH (UPDLOCK, HOLDLOCK)
+          WHERE b.Id = @bookingId AND ${bookingIsNotDeleted("b.Id")};`);
       const record = locked.recordset[0];
       if (!record) throw new ApiError(404, "booking-not-found", "Booking was not found.");
       if (record.RoomId !== originalRoomId)

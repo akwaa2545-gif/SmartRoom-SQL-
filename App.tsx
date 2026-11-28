@@ -88,6 +88,7 @@ import {
   createPortableBookingBatch,
   cancelPortableBooking,
   archivePortableExpiredBooking,
+  deletePortableAdminBooking,
   getPortableBookings,
   getPortableMaintenanceHistory,
   getPortableMascotAssignments,
@@ -457,6 +458,7 @@ const SmartRoomApplication: React.FC = () => {
   >([]);
   // Ref to track IDs that admin deleted locally — prevents onSnapshot from restoring them (no stale closure)
   const deletedBookingIdsRef = useRef<Set<string>>(new Set());
+  const pendingPortableBookingDeletes = useRef(new Set<string>());
   const expiredClosureCleanupKeysRef = useRef<Set<string>>(new Set());
   const noShowRequestIdsRef = useRef<Set<string>>(new Set());
   const bookingsRef = useRef<Booking[]>([]);
@@ -1349,6 +1351,9 @@ const SmartRoomApplication: React.FC = () => {
   };
 
   const handleDeleteBooking = async (id: string) => {
+    const isPortable = isPortableMailApiEnabled();
+    if (isPortable && (pendingPortableBookingDeletes.current.has(id) || deletedBookingIdsRef.current.has(id))) return;
+    let confirmed = false;
     setConfirmModal({
       isOpen: true,
       title: uiText(language, "Confirm Delete Booking", "ยืนยันการลบการจอง", "予約の削除を確認", "確認刪除預約", "确认删除预订"),
@@ -1358,10 +1363,30 @@ const SmartRoomApplication: React.FC = () => {
       cancelText: "Cancel",
       onConfirm: async () => {
         setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+        if (isPortable) {
+          if (confirmed || pendingPortableBookingDeletes.current.has(id) || deletedBookingIdsRef.current.has(id)) return;
+          confirmed = true;
+          pendingPortableBookingDeletes.current.add(id);
+          try {
+            const result = await deletePortableAdminBooking(id);
+            if (result?.deleted !== true || result.bookingId !== id) {
+              throw new Error(uiText(language, "The Portable API did not confirm deletion.", "Portable API ไม่ได้ยืนยันการลบ", "Portable APIから削除の確認がありませんでした。", "Portable API 未確認刪除。", "Portable API 未确认删除。"));
+            }
+            portableBookingMutationVersion.current += 1;
+            deletedBookingIdsRef.current.add(id);
+            setBookings(previous => previous.filter(booking => booking.id !== id));
+            showNotification(uiText(language, "Booking successfully deleted", "ลบการจองเรียบร้อย", "予約を削除しました", "已刪除預約", "已删除预订"), "success");
+          } catch (error) {
+            const details = error instanceof Error ? error.message : String(error);
+            showNotification(`${uiText(language, "Booking deletion failed", "ลบการจองไม่สำเร็จ", "予約を削除できませんでした", "無法刪除預約", "无法删除预订")}. ${details}`, "error");
+          } finally {
+            pendingPortableBookingDeletes.current.delete(id);
+          }
+          return;
+        }
+
         try {
-          if (isPortableMailApiEnabled()) {
-            await runPortableAdminTool("delete_booking", { bookingId: id });
-          } else if (adminUser) {
+          if (adminUser) {
             const deleteBookingAsAdmin = httpsCallable(
               functions,
               "deleteBookingAsAdmin",
