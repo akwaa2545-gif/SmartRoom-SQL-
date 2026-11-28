@@ -48,9 +48,10 @@ test("archives an expired booking and cancels the reminder atomically without DE
   assert.deepEqual(events, ["begin", "lock", "archive", "commit"]);
 });
 
-test("declines a checked-in, verified or not-yet-expired booking", async () => {
+test("declines a checked-in, early-released, verified or not-yet-expired booking", async () => {
   for (const booking of [
     { ...expired, actualStartTime: new Date() },
+    { ...expired, actualEndTime: new Date() },
     { ...expired, status: "VERIFIED" },
     { ...expired, startTime: new Date() },
   ]) {

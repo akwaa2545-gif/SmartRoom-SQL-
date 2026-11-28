@@ -58,7 +58,7 @@ interface DashboardProps {
   maintenanceHistory?: RoomMaintenanceRecord[];
   language: Language;
   onDeleteBooking?: (id: string) => void;
-  onCancelBooking?: (booking: Booking) => void;
+  onCancelBooking?: (booking: Booking, action: 'cancel' | 'end-early') => void;
   onConfirmBooking?: (bookingData: any) => Promise<boolean>;
   onUpdateBooking?: (id: string, updatedFields: Partial<Booking>) => Promise<boolean>;
   selectedRoomId: string;
@@ -514,6 +514,28 @@ const Dashboard: React.FC<DashboardProps> = ({
     return 'bg-amber-100 text-amber-900';
   };
 
+  const renderOwnerAction = (booking: Booking) => {
+    if (!isPortable || !onCancelBooking || !booking.canCancel || !booking.bookingVersion ||
+      booking.actualEndTime || booking.endTime <= liveTime ||
+      ![BookingStatus.PENDING, BookingStatus.CONFIRMED, BookingStatus.VERIFIED].includes(booking.status)) return null;
+    const isActive = liveTime >= booking.startTime;
+    if (isActive && booking.status === BookingStatus.PENDING) return null;
+    const label = isActive
+      ? uiText(language, 'End early', 'คืนเวลาที่เหลือ', '早めに終了', '提前結束', '提前结束')
+      : uiText(language, 'Cancel booking', 'ยกเลิกการจอง', '予約をキャンセル', '取消預約', '取消预订');
+    return (
+      <button
+        type="button"
+        onClick={() => onCancelBooking(booking, isActive ? 'end-early' : 'cancel')}
+        className="inline-flex shrink-0 items-center rounded border border-rose-200 bg-rose-50 p-0.5 text-rose-700 hover:bg-rose-100 focus-visible:ring-2 focus-visible:ring-rose-400"
+        aria-label={label}
+        title={label}
+      >
+        <X aria-hidden="true" className="h-3.5 w-3.5" />
+      </button>
+    );
+  };
+
   const renderBookingCard = (booking: Booking, showTime = false) => {
     const state = getBookingDisplayState(booking);
     const rank = getBookingLeaderboardRank(booking);
@@ -529,6 +551,7 @@ const Dashboard: React.FC<DashboardProps> = ({
           statusLabel={getBookingDisplayLabel(booking)}
           statusTooltip={!isPortable && (state === 'waitForVerify' || state === 'roomInUse' || state === 'noCheckIn') ? checkInWindowTooltip : undefined}
           showTime={showTime}
+          ownerAction={renderOwnerAction(booking)}
           className={honor?.frameClass}
           organizerAdornment={honor && <span title={honor.shortTitle + ' #' + rank}>{honor.icon}</span>}
           mascot={mascot && <AssignedMascot mascotId={mascot} isUsed={state === 'used'} language={language} />}
@@ -2397,26 +2420,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                               </div>
                             </div>
                           </div>
-                          {onCancelBooking &&
-                            b.canCancel &&
-                            [BookingStatus.PENDING, BookingStatus.CONFIRMED, BookingStatus.VERIFIED].includes(b.status) &&
-                            b.endTime.getTime() > liveTime.getTime() && (
-                              <div className="flex justify-end pt-1">
-                                <button
-                                  type="button"
-                                  onClick={() => onCancelBooking(b)}
-                                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition-colors hover:border-rose-300 hover:bg-rose-100"
-                                  aria-label={liveTime >= b.startTime
-                                    ? (uiText(language, 'End booking early and release remaining time', 'ยุติการจองและคืนเวลาที่เหลือ', "予約を早めに終了して残り時間を解放", "提前結束預約並釋出剩餘時段", "提前结束预订并释放剩余时段"))
-                                    : (uiText(language, 'Cancel booking', 'ยกเลิกการจอง', "予約をキャンセル", "取消預約", "取消预订"))}
-                                >
-                                  <X className="h-3.5 w-3.5" />
-                                  {liveTime >= b.startTime
-                                    ? (uiText(language, 'End early', 'คืนเวลาที่เหลือ', "早めに終了", "提前結束", "提前结束"))
-                                    : (uiText(language, 'Cancel booking', 'ยกเลิกการจอง', "予約をキャンセル", "取消預約", "取消预订"))}
-                                </button>
-                              </div>
-                            )}
+                          <div className="flex justify-end">{renderOwnerAction(b)}</div>
                         </div>
                       </div>
                     );

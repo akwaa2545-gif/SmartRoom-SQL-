@@ -79,6 +79,7 @@ function fixture({ conflictAt, queueFailureAt } = {}) {
                 startTime: fields.startTime,
                 endTime: fields.endTime,
                 createdAt: new Date("2026-01-01T00:00:00Z"),
+                bookingVersion: "0000000000000001",
                 status: "CONFIRMED",
                 verificationEmailStatus: "queued",
               }] };
@@ -177,6 +178,8 @@ test("preserves the single booking response and reminder schedule", async () => 
   const result = await createSingle(first, "user-1");
   assert.equal(result.booking.id, first.id);
   assert.equal(result.booking.status, "CONFIRMED");
+  assert.equal(result.booking.bookingVersion, "0000000000000001");
+  assert.equal(result.booking.canCancel, true);
   assert.equal(result.booking.verificationEmailStatus, "queued");
   assert.equal(result.status, "queued");
   assert.equal(result.scheduledAt, savedBookings[0].scheduledAt.toISOString());

@@ -6,6 +6,8 @@ This service runs on a domain-joined Windows PC, uses the local SQL Server only 
 
 Use Node.js 22 and a SQL Server instance dedicated to local testing. Configure its TCP listener on `127.0.0.1:14330` and create `SmartRoomLocal` with a separate `smartroom_local_dev` login and a new password. Apply the SQL schema to that database with synthetic data. Some scripts, including `005_sql_bookings.sql`, `006_sql_operational_data.sql`, and `011_booking_actual_end_time.sql`, contain `USE [SmartRoom]` directives. Change those directives to `USE [SmartRoomLocal]` in temporary copies before running them against the local instance. For scheduling and the background worker, include the email audit and queue tables. Add at least one fixture room to see the schedule.
 
+For creator cancellation and early release, apply `sql/012_booking_management.sql` to the selected `SmartRoomLocal` database after the booking and actual-end schemas. The migration adds the booking version and an action history that also queues notifications. The worker records ambiguous deliveries as `uncertain` for review before any resend.
+
 Create the Git-ignored `portable-api/.env.local` with `SQL_PASSWORD` set to the new local login password. This file accepts only that setting. The local API fixes all hosts, ports, the database and login names, and the allowed browser origin. It uses the `demo-smartroom-local` project with the Auth and Firestore emulators. It rejects conflicting Firebase settings, production credential paths, and inherited proxy variables before initialization.
 
 Create `.env.portable-local.local` at the repository root with `VITE_SMARTROOM_API_URL=http://127.0.0.1:8787`. Vite uses this Git-ignored file in `portable-local` mode.

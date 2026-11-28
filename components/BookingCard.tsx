@@ -17,6 +17,7 @@ interface BookingCardProps {
   className?: string;
   organizerAdornment?: React.ReactNode;
   mascot?: React.ReactNode;
+  ownerAction?: React.ReactNode;
 }
 
 const statusColors: Record<BookingDisplayState, string> = {
@@ -31,7 +32,7 @@ const statusColors: Record<BookingDisplayState, string> = {
 };
 
 export default function BookingCard({
-  booking, language, status, statusLabel, statusTooltip, showTime = false, className = '', organizerAdornment, mascot,
+  booking, language, status, statusLabel, statusTooltip, showTime = false, className = '', organizerAdornment, mascot, ownerAction,
 }: BookingCardProps) {
   const [hoverAnchor, setHoverAnchor] = useState<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -86,6 +87,7 @@ export default function BookingCard({
               {renderStatusBadge()}
             </div>
           )}
+          {ownerAction}
         </div>
         {isTimeline && (
           <div className="mt-1">

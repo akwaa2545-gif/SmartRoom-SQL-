@@ -125,6 +125,7 @@ function bookingResponse(booking) {
     startTime: booking.startTime.toISOString(),
     endTime: booking.endTime.toISOString(),
     createdAt: booking.createdAt.toISOString(),
+    canCancel: true,
   };
 }
 
@@ -171,7 +172,8 @@ async function assertBookingSlotAvailable(sql, transaction, { roomId, startTime,
       WHERE RoomId = @roomId
         AND (@excludeId IS NULL OR Id <> @excludeId)
         AND Status NOT IN (N'REJECTED', N'NO_SHOW')
-        AND NOT (@excludeId IS NULL AND Status = N'CONFIRMED' AND ActualStartTime IS NULL AND DATEADD(minute, 15, StartTime) < SYSUTCDATETIME())
+        AND NOT (@excludeId IS NULL AND Status = N'CONFIRMED' AND ActualStartTime IS NULL
+          AND ActualEndTime IS NULL AND DATEADD(minute, 15, StartTime) < SYSUTCDATETIME())
         AND StartTime < @endTime AND EndTime > @startTime;`);
   if (overlap.recordset.length)
     throw new ApiError(409, "booking-conflict", "This room is already booked for the selected time.");
@@ -219,7 +221,8 @@ async function writeBooking(sql, transaction, booking, requesterUid) {
         inserted.Department AS department, inserted.EmployeeId AS employeeId, inserted.DeskNumber AS deskNumber,
         inserted.Email AS email, inserted.EmailDisplayName AS emailDisplayName, inserted.EmailJobTitle AS emailJobTitle,
         inserted.EmailDepartment AS emailDepartment, inserted.StartTime AS startTime, inserted.EndTime AS endTime,
-        inserted.CreatedAt AS createdAt, inserted.Status AS status, inserted.VerificationEmailStatus AS verificationEmailStatus
+        inserted.CreatedAt AS createdAt, inserted.Status AS status, inserted.VerificationEmailStatus AS verificationEmailStatus,
+        LOWER(CONVERT(char(16), inserted.BookingVersion, 2)) AS bookingVersion
       VALUES (@id, @roomId, @title, @organizer, @department, @employeeId, @deskNumber, @email, @displayName, @jobTitle, @emailDepartment, @createdByUid, @startTime, @endTime, N'queued', @scheduledAt, @scheduledAt, @closedAt, NULL, NULL, NULL);`);
   await transaction
     .request()

@@ -34,6 +34,7 @@ import {
   isRoomClosedAt,
   isRoomCurrentlyClosed,
   formatDate,
+  formatTimeRange,
   isLanguage,
   localeOf,
   uiText,
@@ -1069,7 +1070,7 @@ const SmartRoomApplication: React.FC = () => {
       }
       const booking = bookingsRef.current.find(item =>
         (item.status === BookingStatus.PENDING || item.status === BookingStatus.CONFIRMED) &&
-        !item.actualStartTime &&
+        !item.actualStartTime && !item.actualEndTime &&
         now > item.startTime.getTime() + VERIFICATION_WINDOW_AFTER_MS &&
         !retryAfter.has(item.id),
       );
@@ -1289,68 +1290,54 @@ const SmartRoomApplication: React.FC = () => {
     [bookings, roomStatusNow],
   );
 
-  const handleRequestBookingCancellation = (booking: Booking) => {
-    const isEarlyRelease = Date.now() > booking.startTime.getTime();
-    const actionText = isEarlyRelease ? uiText(language, "End early", "คืนเวลาที่เหลือ", "早めに終了", "提前結束", "提前结束") : uiText(language, "Cancel booking", "ยกเลิกการจอง", "予約をキャンセル", "取消預約", "取消预订");
-    const recipient = booking.email || uiText(language, "the booking owner", "ผู้จอง", "予約者", "預約人", "预订人");
-    const bookingDate = formatDate(booking.startTime, language);
-    const message = isEarlyRelease
-      ? uiText(language,
-        `End “${booking.title}” now and release the remaining room time? A cancellation update will be sent to ${recipient} by email and Microsoft Teams.`,
-        `สิ้นสุด “${booking.title}” ตอนนี้และคืนเวลาที่เหลือหรือไม่ ระบบจะแจ้ง ${recipient} ทางอีเมลและ Microsoft Teams`,
-        `「${booking.title}」を今すぐ終了して残りの時間枠を解放しますか？${recipient}にメールとMicrosoft Teamsで通知します。`,
-        `要立即結束「${booking.title}」並釋出剩餘時段嗎？系統將透過電子郵件及 Microsoft Teams 通知 ${recipient}。`,
-        `要立即结束“${booking.title}”并释放剩余时段吗？系统将通过电子邮件和 Microsoft Teams 通知 ${recipient}。`,
-      )
-      : uiText(language,
-        `Cancel “${booking.title}” on ${bookingDate}? The room will be released, and an update will be sent to ${recipient} by email and Microsoft Teams.`,
-        `ยกเลิก “${booking.title}” วันที่ ${bookingDate} หรือไม่ ระบบจะคืนเวลาห้องและแจ้ง ${recipient} ทางอีเมลและ Microsoft Teams`,
-        `${bookingDate}の「${booking.title}」をキャンセルしますか？時間枠を解放し、${recipient}にメールとMicrosoft Teamsで通知します。`,
-        `要取消 ${bookingDate} 的「${booking.title}」嗎？系統將釋出會議室並透過電子郵件及 Microsoft Teams 通知 ${recipient}。`,
-        `要取消 ${bookingDate} 的“${booking.title}”吗？系统将释放会议室并通过电子邮件和 Microsoft Teams 通知 ${recipient}。`,
-      );
-
+  const handleRequestBookingCancellation = (booking: Booking, action: "cancel" | "end-early") => {
+    if (!booking.canCancel || !booking.bookingVersion) return;
+    const request = { bookingId: booking.id, action, bookingVersion: booking.bookingVersion, requestId: crypto.randomUUID() };
+    const isEarlyRelease = action === "end-early";
+    const actionText = isEarlyRelease
+      ? uiText(language, "End early", "คืนเวลาที่เหลือ", "早めに終了", "提前結束", "提前结束")
+      : uiText(language, "Cancel booking", "ยกเลิกการจอง", "予約をキャンセル", "取消預約", "取消预订");
+    const title = isEarlyRelease
+      ? uiText(language, "End this booking early?", "ต้องการคืนเวลาจองที่เหลือหรือไม่", "予約を早めに終了しますか？", "確定提前結束此預約嗎？", "确定提前结束此预订吗？")
+      : uiText(language, "Cancel this booking?", "ต้องการยกเลิกการจองนี้หรือไม่", "この予約をキャンセルしますか？", "確定取消此預約嗎？", "确定取消此预订吗？");
+    const interval = formatTimeRange(booking.startTime, booking.endTime, language);
     setConfirmModal({
       isOpen: true,
-      title: isEarlyRelease ? uiText(language, "End this booking early?", "ต้องการคืนเวลาจองที่เหลือหรือไม่", "予約を早めに終了しますか？", "確定提前結束此預約嗎？", "确定提前结束此预订吗？") : uiText(language, "Cancel this booking?", "ต้องการยกเลิกการจองนี้หรือไม่", "この予約をキャンセルしますか？", "確定取消此預約嗎？", "确定取消此预订吗？"),
-      message,
+      title,
+      message: `${booking.title} · ${formatDate(booking.startTime, language)} · ${interval}`,
       isDanger: true,
       confirmText: actionText,
       cancelText: uiText(language, "Keep booking", "เก็บการจองไว้", "予約を維持", "保留預約", "保留预订"),
       onConfirm: async () => {
-        setConfirmModal((previous) => ({ ...previous, isOpen: false }));
+        setConfirmModal(previous => ({ ...previous, isOpen: false }));
         try {
-          const result = await cancelPortableBooking(booking.id);
-          setBookings((previous) => previous.map((current) => {
-            if (current.id !== booking.id) return current;
-            if (result.action === "cancelled") {
-              return { ...current, status: BookingStatus.REJECTED };
-            }
-            return { ...current, endTime: new Date(result.endTime) };
-          }));
-
-          const completedMessage = result.action === "ended-early"
+          const result = await cancelPortableBooking(request);
+          portableBookingMutationVersion.current += 1;
+          setBookings(previous => previous.map(current => current.id === booking.id
+            ? {
+                ...current,
+                status: result.status as BookingStatus,
+                endTime: new Date(result.endTime),
+                actualEndTime: result.actualEndTime ? new Date(result.actualEndTime) : undefined,
+                bookingVersion: result.bookingVersion,
+              }
+            : current));
+          showNotification(result.action === "ended-early"
             ? uiText(language, "Booking ended early and the remaining room time was released.", "สิ้นสุดการจองและคืนเวลาที่เหลือแล้ว", "予約を早めに終了し、残りの時間枠を解放しました。", "已提前結束預約並釋出剩餘時段。", "已提前结束预订并释放剩余时段。")
-            : uiText(language, "Booking cancelled and the room time was released.", "ยกเลิกการจองและคืนเวลาจองแล้ว", "予約をキャンセルし、時間枠を解放しました。", "已取消預約並釋出時段。", "已取消预订并释放时段。");
-          if (result.notificationStatus === "sent") {
-            const sent = uiText(language,
-              `Email and Teams notice sent to ${recipient}.`,
-              `ส่งการแจ้งเตือนทางอีเมลและ Teams ให้ ${recipient} แล้ว`,
-              `${recipient}にメールとTeamsで通知しました。`,
-              `已透過電子郵件及 Teams 通知 ${recipient}。`,
-              `已通过电子邮件和 Teams 通知 ${recipient}。`,
-            );
-            showNotification(`${completedMessage} ${sent}`, "success");
-          } else {
-            showNotification(`${completedMessage} ${result.notificationError || uiText(language, "The email and Teams notice could not be sent.", "ไม่สามารถส่งการแจ้งเตือนทางอีเมลและ Teams ได้", "メールとTeamsの通知を送信できませんでした。", "無法傳送電子郵件和 Teams 通知。", "无法发送电子邮件和 Teams 通知。")}`, "error");
-          }
+            : uiText(language, "Booking cancelled and the room time was released.", "ยกเลิกการจองและคืนเวลาจองแล้ว", "予約をキャンセルし、時間枠を解放しました。", "已取消預約並釋出時段。", "已取消预订并释放时段。"), "success");
         } catch (cause) {
-          const details = getFirebaseErrorDetails(cause);
-          showNotification(`${uiText(language, "Booking cancellation failed: ", "ยกเลิกการจองไม่สำเร็จ: ", "予約をキャンセルできませんでした：", "取消預約失敗：", "取消预订失败：")}${details.message}`, "error");
+          const status = (cause as { status?: number } | null)?.status;
+          if (status === 409 || status === 404) {
+            setDashboardDataAttempt(attempt => attempt + 1);
+            showNotification(uiText(language, "This booking changed. Check the updated schedule and try again.", "การจองนี้มีการเปลี่ยนแปลง โปรดตรวจสอบตารางล่าสุดและลองอีกครั้ง", "予約内容が変更されました。最新の予定を確認してから、もう一度お試しください。", "此預約已有變更。請查看更新後的時程再試一次。", "此预订已有变更。请查看更新后的日程再试一次。"), "error");
+            return;
+          }
+          showNotification(uiText(language, "Could not change the booking. Check the schedule and try again.", "ไม่สามารถเปลี่ยนแปลงการจองได้ โปรดตรวจสอบตารางและลองอีกครั้ง", "予約を変更できませんでした。予定を確認してから、もう一度お試しください。", "無法變更預約。請查看時程後再試一次。", "无法更改预订。请查看日程后再试一次。"), "error");
         }
       },
     });
   };
+
 
   const handleDeleteBooking = async (id: string) => {
     const isPortable = isPortableMailApiEnabled();
@@ -2871,16 +2858,7 @@ const App: React.FC = () => {
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
 
-  if (routeMode === "cancel") {
-    const params = new URLSearchParams(window.location.search);
-    return (
-      <CancelBookingPage
-        bookingId={params.get("cancelBooking") || ""}
-        token={params.get("cancelToken") || ""}
-        language={language}
-      />
-    );
-  }
+  if (routeMode === "cancel") return <CancelBookingPage language={language} />;
 
   if (routeMode === "verify") {
     return <VerifyBookingPage language={language} />;

@@ -68,6 +68,7 @@ export interface Booking {
   endTime: Date;   // JavaScript Date object
   status: BookingStatus;
   canCancel?: boolean;
+  bookingVersion?: string;
   deskNumber?: string;
   createdAt?: any;
   actualStartTime?: Date;

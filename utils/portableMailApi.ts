@@ -84,6 +84,7 @@ export interface PortableBooking {
   verificationWindowOpenedAt?: string;
   verificationWindowClosedAt?: string;
   canCancel?: boolean;
+  bookingVersion?: string;
   verificationEmailNextRetryAt?: string;
   verificationEmailLastAttemptAt?: string;
   verificationEmailFailedAt?: string;
@@ -136,16 +137,6 @@ export interface PortableLeaderboard {
   periodEnd: string;
   leaders: PortableLeaderboardEntry[];
   bookingRanks: PortableLeaderboardBookingRank[];
-}
-
-export interface PortableCancellationContext {
-  id: string;
-  roomId: string;
-  roomName: string;
-  title: string;
-  startTime: string;
-  endTime: string;
-  status: PortableBooking['status'];
 }
 
 export interface PortableAnnouncement {
@@ -249,15 +240,20 @@ export const getPortableActiveAnnouncement = async (page: string, audience: 'gue
   if (!response.ok || !result.success) throw new Error(result.error?.message || 'Announcement request failed.');
   return result.data || { announcement: null };
 };
-export const getPortableCancellationContext = (bookingId: string, token: string) => request<PortableCancellationContext>(`/api/bookings/${encodeURIComponent(bookingId)}/cancellation-context?token=${encodeURIComponent(token)}`);
-export const cancelPortableBooking = (bookingId: string, token?: string) => request<{
+export const cancelPortableBooking = (input: {
+  bookingId: string;
+  action: 'cancel' | 'end-early';
+  bookingVersion: string;
+  requestId: string;
+}) => request<{
   bookingId: string;
   action: 'cancelled' | 'ended-early';
-  status: string;
+  status: PortableBooking['status'];
   endTime: string;
-  notificationStatus: 'sent' | 'failed';
-  notificationError?: string;
-}>('/api/bookings/cancel', { method: 'POST', body: JSON.stringify({ bookingId, token }) });
+  actualEndTime: string | null;
+  bookingVersion: string;
+  notificationStatus: 'queued';
+}>('/api/bookings/cancel', { method: 'POST', body: JSON.stringify(input) });
 export const archivePortableExpiredBooking = (bookingId: string, signal?: AbortSignal) =>
   request<{ bookingId: string; archived: boolean }>(`/api/bookings/${encodeURIComponent(bookingId)}/archive-expired`, { method: 'POST', signal });
 export const getPortableMaintenanceHistory = () => request<{ history: PortableMaintenanceHistoryRecord[] }>('/api/room-maintenance-history');

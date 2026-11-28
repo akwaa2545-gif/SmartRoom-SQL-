@@ -19,7 +19,7 @@ async function archiveExpiredSqlBooking({ sql, pool, lockBooking, mapBooking }, 
       return history.recordset.length > 0;
     }
     if (["REJECTED", "VERIFIED"].includes(booking.status) ||
-        booking.actualStartTime || getCheckInWindowState(booking).state !== "expired") {
+        booking.actualStartTime || booking.actualEndTime || getCheckInWindowState(booking).state !== "expired") {
       await transaction.commit();
       return false;
     }

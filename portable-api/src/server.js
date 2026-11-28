@@ -10,6 +10,7 @@ const sql = require("mssql");
 const { getConfig } = require("./config");
 const { createHealthResponse } = require("./health");
 const { createSqlBookingService } = require("./booking-creation");
+const { createSqlBookingManagementService, encodeBookingVersion } = require("./booking-management");
 const { createSqlAdminBookingService } = require("./admin-booking");
 const { archiveExpiredSqlBooking } = require("./booking-archive");
 const { ADMIN_DELETION_REASON, bookingIsNotDeleted, deleteSqlBooking } = require("./booking-deletion");
@@ -62,6 +63,7 @@ const {
   createSingle: createSqlBooking,
   createBatch: createSqlBookingBatch,
 } = createSqlBookingService({ sql, pool, yageoDomain: config.yageoDomain });
+const manageSqlBooking = createSqlBookingManagementService({ sql, pool, lockBooking: acquireBookingTransactionLock });
 const mutateSqlAdminBooking = createSqlAdminBookingService({
   sql, pool, yageoDomain: config.yageoDomain, lockBooking: acquireBookingTransactionLock,
 });
@@ -598,6 +600,7 @@ function sqlBookingFromRecord(record) {
     verificationTokenUsedHash: record.VerificationTokenUsedHash,
     verificationTokenExpiresAt: record.VerificationTokenExpiresAt,
     actualStartTime: record.ActualStartTime,
+    actualEndTime: record.ActualEndTime,
   };
 }
 
@@ -655,6 +658,7 @@ function sqlBookingAvailabilityForClient(record) {
     verificationWindowOpenedAt: toIsoDate(record.VerificationWindowOpenedAt),
     verificationWindowClosedAt: toIsoDate(record.VerificationWindowClosedAt),
     canCancel: Boolean(record.CanCancel),
+    bookingVersion: record.CanCancel ? encodeBookingVersion(record.BookingVersion) : undefined,
   };
 }
 
@@ -696,7 +700,7 @@ async function listSqlBookings(from, end, requesterUid) {
   const connection = await pool.connect();
   const query = `SELECT Id, RoomId, Title, Organizer, Department, EmployeeId, DeskNumber, Email, EmailDisplayName, EmailJobTitle, EmailDepartment, CreatedByUid, CreatedAt, StartTime, EndTime, Status, ActualStartTime, ActualEndTime, VerifiedAt,
       VerificationEmailStatus, VerificationEmailScheduledAt,
-      VerificationWindowOpenedAt, VerificationWindowClosedAt,
+      VerificationWindowOpenedAt, VerificationWindowClosedAt, BookingVersion,
       CASE WHEN CreatedByUid = @requesterUid THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END AS CanCancel
     FROM dbo.Bookings AS b
     WHERE ${bookingIsNotDeleted("b.Id")}
@@ -1033,67 +1037,9 @@ function buildBookingNotificationFields(bookingId, booking, appUrl) {
     bookingDate,
     timeRange,
     appUrl: String(appUrl),
-    cancelUrl: !isTemplatePreview && bookingId && booking.endTime
-      ? buildBookingCancellationUrl(bookingId, booking.endTime, appUrl)
-      : "",
+    cancelUrl: "",
     logoUrl: new URL("/favicon.png", config.appBaseUrl).toString(),
   };
-}
-
-function createBookingCancellationToken(bookingId, expiresAt) {
-  const expiration = toDate(expiresAt);
-  if (!bookingId || !expiration) return "";
-  const payload = Buffer.from(
-    `${bookingId}.${Math.floor(expiration.getTime() / 1000)}`,
-    "utf8",
-  ).toString("base64url");
-  const signature = crypto
-    .createHmac("sha256", serviceAccount.private_key)
-    .update(payload)
-    .digest("base64url");
-  return `${payload}.${signature}`;
-}
-
-function verifyBookingCancellationToken(token, bookingId, bookingEndTime) {
-  if (typeof token !== "string" || token.length > 512) return false;
-  const [payload, signature, extra] = token.split(".");
-  if (!payload || !signature || extra !== undefined) return false;
-  const expectedSignature = crypto
-    .createHmac("sha256", serviceAccount.private_key)
-    .update(payload)
-    .digest();
-  let suppliedSignature;
-  try {
-    suppliedSignature = Buffer.from(signature, "base64url");
-  } catch {
-    return false;
-  }
-  if (
-    suppliedSignature.length !== expectedSignature.length ||
-    !crypto.timingSafeEqual(suppliedSignature, expectedSignature)
-  ) return false;
-
-  let decoded;
-  try {
-    decoded = Buffer.from(payload, "base64url").toString("utf8");
-  } catch {
-    return false;
-  }
-  const match = decoded.match(/^([A-Za-z0-9_-]{1,128})\.(\d{10})$/);
-  if (!match || match[1] !== bookingId) return false;
-  const tokenExpiration = Number(match[2]) * 1000;
-  const bookingExpiration = toDate(bookingEndTime)?.getTime() || 0;
-  return tokenExpiration > Date.now() && tokenExpiration <= bookingExpiration + 1000;
-}
-
-function buildBookingCancellationUrl(bookingId, expiresAt, appUrl) {
-  const cancellationUrl = new URL(appUrl);
-  cancellationUrl.searchParams.set("cancelBooking", String(bookingId));
-  cancellationUrl.searchParams.set(
-    "cancelToken",
-    createBookingCancellationToken(bookingId, expiresAt),
-  );
-  return cancellationUrl.toString();
 }
 
 function buildTeamsAdaptiveCard(bookingId, booking, appUrl) {
@@ -1293,13 +1239,6 @@ function buildTeamsAdaptiveCard(bookingId, booking, appUrl) {
             title: "Open TOKIN Smart Room",
             url: fields.appUrl,
           },
-          ...(fields.cancelUrl
-            ? [{
-                type: "Action.OpenUrl",
-                title: "Cancel booking",
-                url: fields.cancelUrl,
-              }]
-            : []),
         ],
       },
       {
@@ -1315,9 +1254,7 @@ function buildTeamsAdaptiveCard(bookingId, booking, appUrl) {
           },
           {
             type: "TextBlock",
-            text: fields.cancelUrl
-              ? "Plans changed? Use Cancel booking to release the room time."
-              : "No action is required. Simply arrive at the room on time.",
+            text: "No action is required. Simply arrive at the room on time.",
             wrap: true,
             size: "Small",
             isSubtle: true,
@@ -1398,7 +1335,6 @@ function buildReminderMessage(bookingId, booking, appUrl) {
   const bookingDate = fields.bookingDate;
   const timeRange = fields.timeRange;
   const safeAppUrl = escapeHtml(fields.appUrl);
-  const safeCancelUrl = escapeHtml(fields.cancelUrl);
   const logoUrl = escapeHtml(fields.logoUrl);
 
   return `<!doctype html>
@@ -1449,7 +1385,7 @@ function buildReminderMessage(bookingId, booking, appUrl) {
             <tr><td style="padding:13px 16px;font-size:13px;line-height:21px;"><span style="display:inline-block;width:92px;color:#64748b;">Booked by</span><strong style="color:#0f172a;">${organizer}</strong><br><span style="display:inline-block;width:92px;color:#64748b;">Department</span><strong style="color:#0f172a;">${department}</strong><br><span style="display:inline-block;width:92px;color:#64748b;">Booking ID</span><span style="font-family:monospace;font-size:12px;color:#475569;">${displayBookingId}</span></td></tr>
           </table>
         </td></tr>
-        <tr><td align="center" style="padding:24px 28px 28px;"><table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td style="background:#e5673e;border-radius:10px;"><a href="${safeAppUrl}" target="_blank" style="display:inline-block;padding:13px 24px;border-radius:10px;font-size:14px;font-weight:800;color:#ffffff;text-decoration:none;">Open TOKIN Smart Room</a></td></tr></table>${fields.cancelUrl ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:12px;"><tr><td style="border:1px solid #fecaca;border-radius:10px;"><a href="${safeCancelUrl}" target="_blank" style="display:inline-block;padding:11px 20px;border-radius:10px;font-size:13px;font-weight:800;color:#b91c1c;text-decoration:none;">Cancel booking</a></td></tr></table>` : ""}<p style="margin:14px 0 0;font-size:12px;line-height:18px;color:#64748b;">Use Cancel booking if your plans change. Please arrive at the room on time.</p></td></tr>
+        <tr><td align="center" style="padding:24px 28px 28px;"><table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td style="background:#e5673e;border-radius:10px;"><a href="${safeAppUrl}" target="_blank" style="display:inline-block;padding:13px 24px;border-radius:10px;font-size:14px;font-weight:800;color:#ffffff;text-decoration:none;">Open TOKIN Smart Room</a></td></tr></table><p style="margin:14px 0 0;font-size:12px;line-height:18px;color:#64748b;">To manage your booking, open Smart Room in the browser you used to book the room.</p></td></tr>
         <tr><td style="padding:18px 28px;background:#0f172a;"><div style="font-size:12px;font-weight:700;color:#ffffff;">TOKIN Smart Room</div><div style="margin-top:4px;font-size:11px;color:#94a3b8;">Automated booking notification · Please do not reply to this email.</div></td></tr>
       </table>
     </td></tr>
@@ -1698,28 +1634,6 @@ async function loadSqlBooking(bookingId) {
   return sqlBookingFromRecord(result.recordset[0]);
 }
 
-async function getSqlCancellationContext(bookingId, token) {
-  const id = assertBookingId(bookingId);
-  const booking = await loadSqlBooking(id);
-  if (!booking)
-    throw new ApiError(404, "booking-not-found", "Booking was not found.");
-  if (!verifyBookingCancellationToken(token, id, booking.endTime))
-    throw new ApiError(
-      403,
-      "invalid-cancellation-link",
-      "This cancellation link is invalid or has expired.",
-    );
-  return {
-    id: booking.id,
-    roomId: booking.roomId,
-    roomName: booking.roomName || "",
-    title: booking.title,
-    startTime: toIsoDate(booking.startTime),
-    endTime: toIsoDate(booking.endTime),
-    status: booking.status,
-  };
-}
-
 async function deliverSqlBookingEmail(bookingId, booking) {
   const email = assertYageoEmail(booking.email, config.yageoDomain);
   const subject = `[TOKIN Smart Room] แจ้งเตือนห้องประชุม - ${booking.title || booking.roomName || bookingId} ใกล้ถึงเวลาแล้ว!`;
@@ -1735,7 +1649,9 @@ async function deliverSqlBookingEmail(bookingId, booking) {
       .query(`UPDATE dbo.Bookings
         SET VerificationEmailStatus = N'sending',
             VerificationEmailFailedAt = NULL, UpdatedAt = SYSUTCDATETIME()
-        WHERE Id = @bookingId AND Status = N'CONFIRMED' AND ActualStartTime IS NULL;
+        WHERE Id = @bookingId AND Status = N'CONFIRMED' AND ActualStartTime IS NULL
+          AND ActualEndTime IS NULL AND EndTime > SYSUTCDATETIME()
+          AND ${bookingIsNotDeleted("@bookingId")};
         SELECT @@ROWCOUNT AS UpdatedCount;`);
     if ((claimed.recordset[0]?.UpdatedCount || 0) !== 1) {
       throw new ApiError(
@@ -1815,7 +1731,7 @@ async function queueOrSendBookingEmail(input, requesterUid) {
     ["REJECTED", "NO_SHOW", "MISSED_CHECK_IN", "VERIFIED"].includes(
       booking.status,
     ) ||
-    booking.actualStartTime
+    booking.actualStartTime || booking.actualEndTime || booking.endTime <= new Date()
   ) {
     throw new ApiError(
       412,
@@ -1951,7 +1867,7 @@ async function forceSendBookingEmail(bookingId, username) {
     const booking = sqlBookingFromRecord(result.recordset[0]);
     if (!booking)
       throw new ApiError(404, "booking-not-found", "Booking was not found.");
-    if (booking.status !== "CONFIRMED" || booking.actualStartTime)
+    if (booking.status !== "CONFIRMED" || booking.actualStartTime || booking.actualEndTime || booking.endTime <= new Date())
       throw new ApiError(
         412,
         "booking-not-active",
@@ -2000,7 +1916,10 @@ async function updateBookingVerificationStatus(input) {
       (next, id, index) => next.input(`id${index}`, sql.NVarChar(128), id),
       request,
     );
-  const where = ` WHERE ${bookingIsNotDeleted("b.Id")}${allBookings ? "" : ` AND b.Id IN (${idParameters.join(", ")})`}`;
+  const eligibleForNoShow = status === "NO_SHOW" ? ` AND NOT EXISTS (
+    SELECT 1 FROM dbo.BookingManagementActions AS a WHERE a.BookingId = b.Id AND a.Action = N'end-early'
+  )` : "";
+  const where = ` WHERE ${bookingIsNotDeleted("b.Id")}${eligibleForNoShow}${allBookings ? "" : ` AND b.Id IN (${idParameters.join(", ")})`}`;
   const existing = allBookings
     ? null
     : await addIdParameters(connection.request()).query(
@@ -2324,6 +2243,7 @@ async function sendBookingCancellationNotification(
   originalBooking,
   updatedBooking,
   cancellation,
+  eventId,
 ) {
   const email = assertYageoEmail(originalBooking.email, config.yageoDomain);
   const actionLabel = cancellation.action === "ended-early"
@@ -2350,7 +2270,7 @@ async function sendBookingCancellationNotification(
   try {
     await callFlow(
       config.emailFlowUrl,
-      buildBookingFlowPayload({
+      { ...buildBookingFlowPayload({
         email,
         bookingId,
         booking: notificationBooking,
@@ -2363,7 +2283,7 @@ async function sendBookingCancellationNotification(
           notificationBooking,
           cancellation,
         ),
-      }),
+      }), eventId },
       "booking-cancellation",
     );
     await recordAuditBestEffort({
@@ -2396,107 +2316,40 @@ async function sendBookingCancellationNotification(
     });
     return {
       notificationStatus: "failed",
+      deliveryUncertain: cause.code === "booking-cancellation-unavailable",
       notificationError: "The booking changed, but its email and Teams notice could not be sent.",
     };
   }
 }
 
-async function cancelSqlBooking(input, requesterUid) {
-  if (!input || typeof input !== "object" || Array.isArray(input))
-    throw new ApiError(400, "invalid-booking", "Booking details are invalid.");
-  const bookingId = assertBookingId(input.bookingId);
-  const transaction = new sql.Transaction(pool);
-  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+async function processBookingManagementNotifications() {
+  const connection = await pool.connect();
+  await connection.request().query(`UPDATE dbo.BookingManagementActions SET NotificationState = N'uncertain', CompletedAt = SYSUTCDATETIME()
+    WHERE NotificationState = N'processing' AND ClaimedAt < DATEADD(minute, -10, SYSUTCDATETIME());`);
+  const { recordset } = await connection.request().query(`;WITH nextEvent AS (
+      SELECT TOP 1 * FROM dbo.BookingManagementActions WITH (UPDLOCK, READPAST, ROWLOCK)
+      WHERE NotificationState = N'queued' ORDER BY CreatedAt, EventId
+    )
+    UPDATE nextEvent SET NotificationState = N'processing', ClaimedAt = SYSUTCDATETIME()
+      OUTPUT inserted.BookingId, inserted.EventId, inserted.OriginalEndTime, inserted.ResultJson, inserted.NotificationPayload;`);
+  const event = recordset[0];
+  if (!event) return;
 
-  let booking;
-  let updatedBooking;
-  let cancellation;
+  let state = "failed";
   try {
-    await acquireBookingTransactionLock(transaction, bookingId);
-    const result = await transaction
-      .request()
-      .input("bookingId", sql.NVarChar(128), bookingId)
-      .query(`SELECT TOP 1 b.*, r.Name AS RoomName
-        FROM dbo.Bookings AS b WITH (UPDLOCK, HOLDLOCK)
-        LEFT JOIN dbo.Rooms AS r ON r.Id = b.RoomId
-        WHERE b.Id = @bookingId AND ${bookingIsNotDeleted("b.Id")};`);
-    booking = sqlBookingFromRecord(result.recordset[0]);
-    if (!booking)
-      throw new ApiError(404, "booking-not-found", "Booking was not found.");
-    const signedLinkIsValid = verifyBookingCancellationToken(
-      input.token,
-      bookingId,
-      booking.endTime,
+    const original = JSON.parse(event.NotificationPayload);
+    const result = JSON.parse(event.ResultJson);
+    const notification = await sendBookingCancellationNotification(
+      event.BookingId, original, { ...original, endTime: result.endTime },
+      { action: result.action, originalEndTime: event.OriginalEndTime }, event.EventId,
     );
-    if (!signedLinkIsValid && booking.createdByUid !== requesterUid)
-      throw new ApiError(
-        403,
-        "booking-owner-required",
-        "Only the booking owner or someone with its cancellation link can cancel it.",
-      );
-    if (["REJECTED", "NO_SHOW"].includes(booking.status))
-      throw new ApiError(
-        409,
-        "booking-not-cancellable",
-        "This booking has already been cancelled or closed.",
-      );
-
-    const now = new Date();
-    const startTime = toDate(booking.startTime);
-    const originalEndTime = toDate(booking.endTime);
-    if (!startTime || !originalEndTime || originalEndTime <= now)
-      throw new ApiError(
-        409,
-        "booking-not-cancellable",
-        "This booking has already ended.",
-      );
-
-    if (now <= startTime) {
-      cancellation = { action: "cancelled", originalEndTime };
-      await transaction
-        .request()
-        .input("bookingId", sql.NVarChar(128), bookingId)
-        .query(`UPDATE dbo.Bookings
-          SET Status = N'REJECTED', VerificationTokenHash = NULL,
-              VerificationTokenCreatedAt = NULL, VerificationTokenExpiresAt = NULL,
-              UpdatedAt = SYSUTCDATETIME()
-          WHERE Id = @bookingId;`);
-      updatedBooking = { ...booking, status: "REJECTED" };
-    } else {
-      cancellation = { action: "ended-early", originalEndTime };
-      await transaction
-        .request()
-        .input("bookingId", sql.NVarChar(128), bookingId)
-        .input("endTime", sql.DateTime2, now)
-        .query(`UPDATE dbo.Bookings
-          SET EndTime = @endTime, UpdatedAt = SYSUTCDATETIME()
-          WHERE Id = @bookingId;`);
-      updatedBooking = { ...booking, endTime: now, actualEndTime: now };
-    }
-
-    await transaction
-      .request()
-      .input("bookingId", sql.NVarChar(128), bookingId)
-      .query("DELETE FROM dbo.EmailQueue WHERE BookingId = @bookingId;");
-    await transaction.commit();
-  } catch (cause) {
-    await transaction.rollback().catch(() => undefined);
-    throw cause;
+    state = notification.notificationStatus === "sent" ? "accepted" : notification.deliveryUncertain ? "uncertain" : "failed";
+  } finally {
+    await connection.request().input("eventId", sql.UniqueIdentifier, event.EventId)
+      .input("state", sql.NVarChar(20), state)
+      .query(`UPDATE dbo.BookingManagementActions SET NotificationState = @state, CompletedAt = SYSUTCDATETIME()
+        WHERE EventId = @eventId AND NotificationState = N'processing';`);
   }
-
-  const notification = await sendBookingCancellationNotification(
-    bookingId,
-    booking,
-    updatedBooking,
-    cancellation,
-  );
-  return {
-    bookingId,
-    action: cancellation.action,
-    status: updatedBooking.status,
-    endTime: toIsoDate(updatedBooking.endTime),
-    ...notification,
-  };
 }
 
 async function listMascotAssignments() {
@@ -3164,15 +3017,7 @@ const requestHandler = async (request, response) => {
       request.method === "GET" &&
       /^\/api\/bookings\/[^/]+\/cancellation-context$/.test(url.pathname)
     ) {
-      await requireFirebaseUser(request);
-      const bookingId = decodeURIComponent(url.pathname.split("/")[3]);
-      return json(response, 200, {
-        success: true,
-        data: await getSqlCancellationContext(
-          bookingId,
-          url.searchParams.get("token"),
-        ),
-      });
+      throw new ApiError(410, "cancellation-link-retired", "Open Smart Room in your original browser to manage the booking.");
     }
     if (request.method === "GET" && url.pathname === "/api/leaderboard") {
       await requireFirebaseUser(request);
@@ -3235,7 +3080,7 @@ const requestHandler = async (request, response) => {
       const user = await requireFirebaseUser(request);
       return json(response, 200, {
         success: true,
-        data: await cancelSqlBooking(await body(request), user.uid),
+        data: await manageSqlBooking(await body(request), user.uid),
       });
     }
     if (
@@ -3293,6 +3138,11 @@ server.listen(config.port, config.listenHost, () =>
 );
 void maintainSqlBookingHistory();
 setInterval(maintainSqlBookingHistory, 60_000).unref();
+setInterval(() => {
+  processBookingManagementNotifications().catch(cause => {
+    console.error("Booking management notification processing failed", { message: cause.message });
+  });
+}, 5_000).unref();
 setInterval(
   () =>
     processQueue().catch((cause) =>
