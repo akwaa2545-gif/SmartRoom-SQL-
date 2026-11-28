@@ -862,6 +862,9 @@ async function dispatchVerificationEmailForBooking(bookingId, booking) {
     throw new HttpsError("failed-precondition", "Booking email is missing.");
   }
 
+  // Link-based bookings already store their verification URL. Reminder-only
+  // bookings can be queued without one.
+  const verifyUrl = typeof booking.verifyUrl === "string" ? booking.verifyUrl : "";
   const roomName = await getRoomName(booking.roomId);
   const emailPayload = buildVerificationEmailPayload(email, bookingId, verifyUrl, booking, roomName);
   const historyBase = {
@@ -882,7 +885,6 @@ async function dispatchVerificationEmailForBooking(bookingId, booking) {
       db.collection("bookings").doc(bookingId).update({
         verificationEmailStatus: "failed",
         verificationEmailFailedAt: FieldValue.serverTimestamp(),
-        verifyUrl,
       }),
       recordEmailSentHistory({
         ...historyBase,
@@ -898,7 +900,6 @@ async function dispatchVerificationEmailForBooking(bookingId, booking) {
     db.collection("bookings").doc(bookingId).update({
       verificationEmailStatus: "sent",
       verificationEmailSentAt: FieldValue.serverTimestamp(),
-      verifyUrl,
     }),
     recordEmailSentHistory({
       ...historyBase,
