@@ -3,7 +3,8 @@ import { type Language, uiText } from '../translations';
 import { CheckCircle2, Network, X } from 'lucide-react';
 import permissionGuideImage from '../Screenshot 2026-08-10 115135.png';
 import stepOneImage from '../stetp1.png';
-import { isPortableMailApiEnabled, requestPortableLocalNetworkAccess } from '../utils/portableMailApi';
+import { isPortableLocalDevelopment } from '../firebase';
+import { requestPortableLocalNetworkAccess } from '../utils/portableMailApi';
 
 interface LocalNetworkAccessGuideProps {
   onAccessGranted: () => void;
@@ -15,6 +16,7 @@ export const LocalNetworkAccessGuide = ({ onAccessGranted, language = 'en' }: Lo
   const [status, setStatus] = useState<'idle' | 'requesting' | 'granted' | 'help'>('idle');
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const startupCheck = useRef<ReturnType<typeof requestPortableLocalNetworkAccess> | null>(null);
 
   const handleClose = () => {
     if (status === 'granted') {
@@ -25,10 +27,9 @@ export const LocalNetworkAccessGuide = ({ onAccessGranted, language = 'en' }: Lo
   };
 
   useEffect(() => {
-    if (!isPortableMailApiEnabled()) return;
-
     let isMounted = true;
-    requestPortableLocalNetworkAccess().then((result) => {
+    startupCheck.current ??= requestPortableLocalNetworkAccess();
+    startupCheck.current.then((result) => {
       if (!isMounted) return;
       if (result === 'granted') {
         setStatus('granted');
@@ -60,7 +61,7 @@ export const LocalNetworkAccessGuide = ({ onAccessGranted, language = 'en' }: Lo
     if (result === 'granted') {
       setStatus('granted');
       onAccessGranted();
-      setIsOpen(true);
+      setIsOpen(!isPortableLocalDevelopment);
       return;
     }
     setStatus('help');
@@ -68,7 +69,7 @@ export const LocalNetworkAccessGuide = ({ onAccessGranted, language = 'en' }: Lo
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
-      handleClose();
+      if (!isPortableLocalDevelopment) handleClose();
       return;
     }
     if (event.key !== 'Tab') return;
@@ -84,6 +85,36 @@ export const LocalNetworkAccessGuide = ({ onAccessGranted, language = 'en' }: Lo
       first.focus();
     }
   };
+
+  if (isPortableLocalDevelopment) {
+    return (
+      <div ref={dialogRef} tabIndex={-1} onKeyDown={handleKeyDown} className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="local-network-title">
+        <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
+          <div className="flex items-center gap-3 bg-slate-900 px-5 py-3.5 text-white">
+            <Network className="h-5 w-5 shrink-0 text-brand-300" aria-hidden="true" />
+            <h2 id="local-network-title" className="text-sm font-bold sm:text-base">
+              {uiText(language, 'Local API connection', 'การเชื่อมต่อ API ในเครื่อง', 'ローカル API 接続', '本機 API 連線', '本地 API 连接')}
+            </h2>
+          </div>
+          <div className="space-y-3 p-5">
+            <p role="status" className="text-xs leading-5 text-slate-600">
+              {uiText(language,
+                'SmartRoom could not reach the local API. Make sure the Portable API is running and open SmartRoom at http://127.0.0.1:3000.',
+                'SmartRoom เชื่อมต่อกับ API ในเครื่องไม่ได้ โปรดตรวจสอบว่า Portable API กำลังทำงาน และเปิด SmartRoom ที่ http://127.0.0.1:3000',
+                'SmartRoom がローカル API に接続できませんでした。Portable API が起動していることを確認し、http://127.0.0.1:3000 で SmartRoom を開いてください。',
+                'SmartRoom 無法連線至本機 API。請確認 Portable API 正在執行，並在 http://127.0.0.1:3000 開啟 SmartRoom。',
+                'SmartRoom 无法连接本地 API。请确认 Portable API 正在运行，并在 http://127.0.0.1:3000 打开 SmartRoom。')}
+            </p>
+            <button type="button" onClick={requestAccess} disabled={status === 'requesting'} className="w-full rounded-xl bg-brand-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-wait disabled:opacity-70">
+              {status === 'requesting'
+                ? uiText(language, 'Checking connection…', 'กำลังตรวจสอบการเชื่อมต่อ…', '接続を確認中…', '正在檢查連線…', '正在检查连接…')
+                : uiText(language, 'Retry connection', 'ลองเชื่อมต่ออีกครั้ง', '再接続', '重試連線', '重试连接')}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const allowAccessHelp = uiText(language, 'If no prompt appears, select the lock icon next to the site name, set Local network to Allow, then refresh the page.', 'หากไม่มีหน้าต่างแจ้งเตือน ให้กดไอคอนรูปกุญแจข้างชื่อเว็บไซต์ แล้วตั้งค่า Local network เป็น Allow จากนั้นรีเฟรชหน้าเว็บ', '確認画面が表示されない場合は、サイト名の横の鍵アイコンを選び、「ローカル ネットワーク」を「許可」に設定してページを更新してください。', '如果沒有出現提示，請點選網站名稱旁的鎖頭圖示，將「本機網路」設為「允許」，然後重新整理頁面。', '如果没有出现提示，请点击网站名称旁的锁形图标，将“本地网络”设为“允许”，然后刷新页面。');
 

@@ -101,7 +101,6 @@ import {
   lookupPortableMailbox,
   type PortableMailboxLookupResponse,
   type PortableMailboxUser,
-  requestPortableLocalNetworkAccess,
   runPortableAdminTool,
   type PortableBooking,
   sendPortableBookingVerificationEmail,
@@ -441,16 +440,7 @@ const SmartRoomApplication: React.FC = () => {
     () => !isPortableMailApiEnabled(),
   );
 
-  useEffect(() => {
-    if (!isPortableMailApiEnabled()) return;
-    let active = true;
-    void requestPortableLocalNetworkAccess().then((result) => {
-      if (active && result === "granted") setPortableNetworkReady(true);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const handlePortableNetworkReady = React.useCallback(() => setPortableNetworkReady(true), []);
 
   // --- DATABASE STATE (Real-time Firestore) ---
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -2380,10 +2370,12 @@ const SmartRoomApplication: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row">
-      <LocalNetworkAccessGuide
-        language={language}
-        onAccessGranted={() => setPortableNetworkReady(true)}
-      />
+      {termsAccepted === true && isPortableMailApiEnabled() && (
+        <LocalNetworkAccessGuide
+          language={language}
+          onAccessGranted={handlePortableNetworkReady}
+        />
+      )}
       <AnnouncementModal
         page={announcementPage}
         audience={announcementAudience}
