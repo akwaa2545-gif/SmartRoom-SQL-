@@ -536,7 +536,7 @@ const Dashboard: React.FC<DashboardProps> = ({
 
   const renderOwnerAction = (booking: Booking) => {
     if (!isPortable || !onCancelBooking) return null;
-    const action = getPortableBookingAction(booking, liveTime);
+    const action = getPortableBookingAction(booking, new Date(serverClock ? dashboardNow : Date.now()));
     if (!action) return null;
     const Icon = action === 'end-early' ? CircleStop : X;
     const label = action === 'end-early'
