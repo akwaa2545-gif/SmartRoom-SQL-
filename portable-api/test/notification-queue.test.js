@@ -33,8 +33,9 @@ function fixture(recordset, { failClaim = false } = {}) {
 }
 
 test("reminder claims recover expired leases and increment attempts at an explicit compatible isolation level", async () => {
-  const { claimDueVerificationEmails, calls } = fixture([{ BookingId: "reminder-1" }]);
-  assert.deepEqual(await claimDueVerificationEmails(3), ["reminder-1"]);
+  const claim = { BookingId: "reminder-1", Lease: "2026-11-29T03:00:00.1234567" };
+  const { claimDueVerificationEmails, calls } = fixture([claim]);
+  assert.deepEqual(await claimDueVerificationEmails(3), [claim]);
   assert.equal(calls[0], "begin");
   assert.match(calls[1].statement, /UPDATE dbo\.EmailQueue[\s\S]*Status = N'queued'[\s\S]*DATEADD\(minute, -10/);
   assert.match(calls[2].statement, /UPDLOCK, READPAST, ROWLOCK[\s\S]*AttemptCount = AttemptCount \+ 1[\s\S]*OUTPUT inserted\.BookingId/);

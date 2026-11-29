@@ -69,6 +69,7 @@ export interface Booking {
   status: BookingStatus;
   canCancel?: boolean;
   bookingVersion?: string;
+  adminEditVersion?: string;
   deskNumber?: string;
   createdAt?: any;
   actualStartTime?: Date;

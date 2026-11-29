@@ -19,9 +19,10 @@ function notificationLanguage(value) {
   return typeof value === "string" && Object.hasOwn(copy, value) ? value : "en";
 }
 
-function bookingNotificationEventId(type, bookingId) {
+function bookingNotificationEventId(type, bookingId, scheduleVersion) {
   // Encode the SQL identity without losing case to the database collation.
-  const identity = createHash("sha256").update(bookingId).digest("hex");
+  const occurrence = type === REMINDER && scheduleVersion ? JSON.stringify([bookingId, scheduleVersion]) : bookingId;
+  const identity = createHash("sha256").update(occurrence).digest("hex");
   return `${type}:${identity}`;
 }
 
@@ -52,7 +53,7 @@ function buildTeamsBookingNotification(type, booking, languageValue) {
   const durationMilliseconds = endTime - startTime;
   const durationMinutes = durationMilliseconds / 60_000;
   const duration = `${new Intl.NumberFormat(language, { maximumFractionDigits: 6 }).format(durationMinutes)} ${minuteLabel}`;
-  const eventId = bookingNotificationEventId(type, booking.id);
+  const eventId = bookingNotificationEventId(type, booking.id, booking.reminderScheduleVersion);
   const cancellation = {
     enabled: false,
     title: cancelLabel,

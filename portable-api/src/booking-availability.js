@@ -1,4 +1,4 @@
-const { ApiError } = require("./core");
+const { ApiError, parseBookingTime } = require("./core");
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -33,6 +33,14 @@ function parseBangkokBookingDate(value) {
   return dayStart;
 }
 
+function parseReservationTime(value, name) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) {
+    throw new ApiError(400, "invalid-booking-time", `${name} must include a valid ISO date-time and UTC offset.`);
+  }
+  parseBangkokBookingDate(value.slice(0, 10));
+  return parseBookingTime(value, name);
+}
+
 function roomSchedule(room, dayStart) {
   const date = new Date(+dayStart + 7 * HOUR_MS).toISOString().slice(0, 10);
   const open = +dayStart + OPERATING_START * HOUR_MS;
@@ -53,6 +61,14 @@ function assertBookingRoomSchedule({ startTime, endTime }, { open, close, closur
     throw new ApiError(400, "outside-booking-hours", "Choose times between 07:00 and 19:00 Bangkok time.");
   if (closure && +startTime < closure.end && +endTime > closure.start)
     throw new ApiError(409, "booking-room-closed", "The room is closed during the selected time.");
+}
+
+function assertBookingInterval(slot, schedule, minimum) {
+  if (slot.endTime <= slot.startTime)
+    throw new ApiError(400, "invalid-booking-time", "Booking time is invalid.");
+  assertBookingRoomSchedule(slot, schedule);
+  if (slot.endTime - slot.startTime < minimum * MINUTE_MS)
+    throw new ApiError(422, "insufficient-booking-duration", `This reservation requires at least ${minimum} minutes.`);
 }
 
 function freeBookingIntervals(schedule, occupied, now) {
@@ -78,5 +94,6 @@ async function readBookingClock(transaction) {
   return result.recordset[0].ServerTime;
 }
 
-module.exports = { bookingMinimums, parseBangkokBookingDate, roomSchedule, assertBookingRoomSchedule, freeBookingIntervals,
+module.exports = { bookingMinimums, parseBangkokBookingDate, parseReservationTime, roomSchedule,
+  assertBookingRoomSchedule, assertBookingInterval, freeBookingIntervals,
   readBookingClock, BLOCKING_BOOKING_STATUSES, MINUTE_MS };

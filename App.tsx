@@ -1442,11 +1442,13 @@ const SmartRoomApplication: React.FC = () => {
     operation: "edit_booking" | "approve_booking" | "reject_booking",
     bookingId: string,
     fields?: Partial<Booking>,
+    expectedBookingVersion?: string,
   ) => {
     const scope = portableAdminBookingScope.current;
     const { booking } = await runPortableAdminTool<{ booking: PortableBooking }>(operation, {
       bookingId,
       ...(fields && { fields: serializeBookingFields(fields) }),
+      ...(expectedBookingVersion && { expectedBookingVersion }),
     });
     const updated = parsePortableBooking(booking);
     portableBookingMutationVersion.current += 1;
@@ -1459,10 +1461,11 @@ const SmartRoomApplication: React.FC = () => {
   const handleUpdateBooking = async (
     id: string,
     updatedFields: Partial<Booking>,
+    expectedBookingVersion?: string,
   ) => {
     try {
       if (isPortableMailApiEnabled()) {
-        await mutatePortableAdminBooking("edit_booking", id, updatedFields);
+        await mutatePortableAdminBooking("edit_booking", id, updatedFields, expectedBookingVersion);
       } else {
         await updateFirestoreBookingWithConcurrency(id, updatedFields);
         setBookings((current) =>

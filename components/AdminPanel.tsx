@@ -156,7 +156,7 @@ interface AdminPanelProps {
   rooms: Room[];
   bookings: Booking[];
   onDeleteBooking: (id: string) => void;
-  onUpdateBooking?: (id: string, updatedFields: Partial<Booking>) => Promise<boolean>;
+  onUpdateBooking?: (id: string, updatedFields: Partial<Booking>, expectedBookingVersion?: string) => Promise<boolean>;
   onApproveBooking: (id: string) => void;
   onRejectBooking: (id: string) => void;
   onAddRoom: (room: Room) => void;

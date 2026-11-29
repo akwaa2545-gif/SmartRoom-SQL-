@@ -66,13 +66,14 @@ if (localMode) {
 }
 const pool = new sql.ConnectionPool(config.sql);
 const adminUsers = createSqlAdminUserService({ sql, pool });
+const bookingLimits = bookingMinimums(process.env);
 const adminSessions = createSqlAdminSessionService({ sql, pool, secret: adminSessionSecret });
 const {
   createSingle: createSqlBooking,
   createBatch: createSqlBookingBatch,
   listAvailability: listSqlBookingAvailability,
 } = createSqlBookingService({
-  sql, pool, yageoDomain: config.yageoDomain, minimums: bookingMinimums(process.env),
+  sql, pool, yageoDomain: config.yageoDomain, minimums: bookingLimits,
   prepareLocalNotifications: localMode,
 });
 const manageSqlBooking = createSqlBookingManagementService({ sql, pool, lockBooking: acquireBookingTransactionLock });
@@ -84,7 +85,7 @@ const localBookingNotifications = localMode
   ? createLocalBookingNotificationQueue({ sql, pool, send: sendBookingNotificationPreview })
   : null;
 const mutateSqlAdminBooking = createSqlAdminBookingService({
-  sql, pool, yageoDomain: config.yageoDomain, lockBooking: acquireBookingTransactionLock,
+  sql, pool, yageoDomain: config.yageoDomain, lockBooking: acquireBookingTransactionLock, minimums: bookingLimits,
 });
 const updateBookingVerificationStatus = createSqlAdminBookingStatusService({
   sql, pool, lockBooking: acquireBookingTransactionLock,
@@ -1524,19 +1525,22 @@ async function finishQueuedVerificationEmail(
   bookingId,
   status,
   errorMessage = null,
+  lease = null,
 ) {
   const connection = await pool.connect();
   await connection
     .request()
     .input("bookingId", sql.NVarChar(128), bookingId)
     .input("status", sql.NVarChar(20), status)
+    .input("lease", sql.VarChar(33), lease)
     .input(
       "errorMessage",
       sql.NVarChar(1000),
       errorMessage ? String(errorMessage).slice(0, 1000) : null,
     )
     .query(`UPDATE dbo.EmailQueue SET Status = @status, LastError = @errorMessage, ProcessingStartedAt = NULL, UpdatedAt = SYSUTCDATETIME()
-      WHERE BookingId = @bookingId AND Status = N'processing';`);
+      WHERE BookingId = @bookingId AND Status = N'processing'
+        AND (@lease IS NULL OR CONVERT(varchar(33), ProcessingStartedAt, 126) = @lease);`);
 }
 
 async function claimImmediateVerificationEmail(bookingId) {
@@ -1586,7 +1590,7 @@ async function withConfirmationBooking(bookingId, deliver) {
   }
 }
 
-async function deliverSqlBookingEmail(bookingId, booking) {
+async function deliverSqlBookingEmail(bookingId, booking, lease) {
   const email = assertYageoEmail(booking.email, config.yageoDomain);
   const subject = `[TOKIN Smart Room] แจ้งเตือนห้องประชุม - ${booking.title || booking.roomName || bookingId} ใกล้ถึงเวลาแล้ว!`;
   const appUrl = config.appBaseUrl;
@@ -1600,6 +1604,23 @@ async function deliverSqlBookingEmail(bookingId, booking) {
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try {
     await acquireBookingTransactionLock(transaction, bookingId);
+    if (lease) {
+      const { recordset } = await transaction.request()
+        .input("bookingId", sql.NVarChar(128), bookingId)
+        .input("lease", sql.VarChar(33), lease)
+        .query(`SELECT BookingId FROM dbo.EmailQueue WITH (UPDLOCK, HOLDLOCK)
+          WHERE BookingId = @bookingId AND Status = N'processing'
+            AND CONVERT(varchar(33), ProcessingStartedAt, 126) = @lease;`);
+      if (!recordset.length) {
+        await transaction.commit();
+        return;
+      }
+    }
+    const current = await loadSqlBooking(bookingId, transaction);
+    if (current && (+current.startTime !== +booking.startTime || +current.endTime !== +booking.endTime ||
+        current.roomId !== booking.roomId || current.email?.trim().toLowerCase() !== booking.email?.trim().toLowerCase())) {
+      throw new ApiError(409, "stale-booking-time", "The booking schedule or recipient changed. Try again.");
+    }
     const claimed = await transaction
       .request()
       .input("bookingId", sql.NVarChar(128), bookingId)
@@ -1618,8 +1639,12 @@ async function deliverSqlBookingEmail(bookingId, booking) {
       );
     }
     if (localBookingNotifications) {
+      const { recordset: [revision] } = await transaction.request()
+        .input("bookingId", sql.NVarChar(128), bookingId)
+        .query(`SELECT TOP 1 BookingVersion FROM dbo.BookingRescheduleHistory
+          WHERE BookingId = @bookingId ORDER BY BookingVersion DESC;`);
       localDelivery = await localBookingNotifications.deliverReminder(
-        await loadSqlBooking(bookingId, transaction),
+        { ...current, reminderScheduleVersion: encodeBookingVersion(revision?.BookingVersion) },
         (auditTransaction, cause) => recordAudit({
           ...audit,
           status: cause ? "failed" : "successful",
@@ -2602,7 +2627,7 @@ async function runAdminTool(session, input) {
     if (!["SUPER_ADMIN", "APPROVER"].includes(session.role))
       throw new ApiError(403, "admin-role-required", "Only administrators and approvers can manage bookings.");
     const operation = tool.split("_")[0];
-    const record = await mutateSqlAdminBooking(operation, payload);
+    const record = await mutateSqlAdminBooking(operation, payload, session.username);
     return { booking: sqlBookingAvailabilityForClient(record, true) };
   }
   if (tool === "send_test_email") {
@@ -2726,8 +2751,12 @@ async function maintainSqlBookingHistory() {
 }
 
 async function processQueue() {
-  const bookingIds = await claimDueVerificationEmails();
-  for (const bookingId of bookingIds) {
+  const claims = await claimDueVerificationEmails();
+  for (const { BookingId: bookingId, Lease: lease } of claims) {
+    if (!lease) {
+      console.error("Email queue claim is missing its lease.", { bookingId });
+      continue;
+    }
     try {
       const booking = await loadSqlBooking(bookingId);
       if (!booking) {
@@ -2735,6 +2764,7 @@ async function processQueue() {
           bookingId,
           "cancelled",
           "Booking no longer exists.",
+          lease,
         );
         continue;
       }
@@ -2744,20 +2774,22 @@ async function processQueue() {
           bookingId,
           "cancelled",
           "Booking is no longer eligible for verification email.",
+          lease,
         );
         continue;
       }
       if (windowState.state !== "active") {
-        await finishQueuedVerificationEmail(bookingId, "queued");
+        await finishQueuedVerificationEmail(bookingId, "queued", null, lease);
         continue;
       }
-      await deliverSqlBookingEmail(bookingId, booking);
-      await finishQueuedVerificationEmail(bookingId, "sent");
+      await deliverSqlBookingEmail(bookingId, booking, lease);
+      await finishQueuedVerificationEmail(bookingId, "sent", null, lease);
     } catch (cause) {
       await finishQueuedVerificationEmail(
         bookingId,
         "failed",
         cause instanceof Error ? cause.message : "Email processing failed.",
+        lease,
       );
       console.error("queued verification email failed", {
         bookingId,

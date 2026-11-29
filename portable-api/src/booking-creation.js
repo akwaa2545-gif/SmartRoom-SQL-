@@ -8,23 +8,14 @@ const {
   currentBangkokDayStart,
   getCheckInWindowState,
   optionalText,
-  parseBookingTime,
   requiredText,
 } = require("./core");
-const { bookingMinimums, parseBangkokBookingDate, roomSchedule, assertBookingRoomSchedule, freeBookingIntervals,
-  readBookingClock, BLOCKING_BOOKING_STATUSES, MINUTE_MS } = require("./booking-availability");
+const { bookingMinimums, parseBangkokBookingDate, parseReservationTime, roomSchedule, assertBookingInterval, freeBookingIntervals,
+  readBookingClock, BLOCKING_BOOKING_STATUSES } = require("./booking-availability");
 const { CONFIRMATION, bookingNotificationEventId, notificationLanguage } = require("./teams-booking-notifications");
 
 const MAX_BATCH_BOOKINGS = 24;
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-function parseReservationTime(value, name) {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) {
-    throw new ApiError(400, "invalid-booking-time", `${name} must include a valid ISO date-time and UTC offset.`);
-  }
-  parseBangkokBookingDate(value.slice(0, 10));
-  return parseBookingTime(value, name);
-}
 
 function parseBooking(input, yageoDomain) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
@@ -97,10 +88,8 @@ function resolveBooking(booking, schedule, now, minimums) {
   }
   const startTime = isBookNow ? now : booking.startTime;
   const { endTime } = booking;
-  assertBookingRoomSchedule({ startTime, endTime }, schedule);
   const minimum = isBookNow ? minimums.bookNowMinutes : minimums.advanceMinutes;
-  if (+endTime - +startTime < minimum * MINUTE_MS)
-    throw new ApiError(422, "insufficient-booking-duration", `This reservation requires at least ${minimum} minutes.`);
+  assertBookingInterval({ startTime, endTime }, schedule, minimum);
 
   const { window } = getCheckInWindowState({ startTime }, +now);
   const scheduledAt = window.opensAt > now ? window.opensAt : null;

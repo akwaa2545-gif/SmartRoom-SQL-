@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { CONFIRMATION, REMINDER, buildTeamsBookingNotification,
+const { CONFIRMATION, REMINDER, bookingNotificationEventId, buildTeamsBookingNotification,
   sendLocalTeamsPreview } = require("../src/teams-booking-notifications");
 const { createLocalBookingNotificationQueue } = require("../src/local-booking-notification-queue");
 
@@ -33,6 +33,16 @@ test("builds two distinct cards with exact Bangkok times for all five languages"
       });
     }
   }
+});
+
+test("rescheduled reminders get a stable new event without changing the original confirmation ID", () => {
+  const changed = { ...booking, reminderScheduleVersion: "000000000000002a" };
+  const event = buildTeamsBookingNotification(REMINDER, changed, "en");
+  assert.equal(event.eventId, bookingNotificationEventId(REMINDER, booking.id, changed.reminderScheduleVersion));
+  assert.notEqual(event.eventId, buildTeamsBookingNotification(REMINDER, booking, "en").eventId);
+  assert.equal(event.eventId, buildTeamsBookingNotification(REMINDER, changed, "th").eventId);
+  assert.equal(buildTeamsBookingNotification(CONFIRMATION, changed, "en").eventId,
+    buildTeamsBookingNotification(CONFIRMATION, booking, "en").eventId);
 });
 
 test("local preview transport sends only to the discard endpoint and disallows redirects", async t => {

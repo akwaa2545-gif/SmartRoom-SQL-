@@ -37,6 +37,7 @@ function projectBooking(booking, { owner = false, admin = false } = {}) {
     verificationWindowClosedAt: iso(booking.verificationWindowClosedAt),
     notificationEligibility: booking.notificationEligibility,
     ...(owner && { bookingVersion: booking.bookingVersion }),
+    ...(admin && { adminEditVersion: booking.bookingVersion }),
   };
 }
 

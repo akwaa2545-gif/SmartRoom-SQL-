@@ -69,21 +69,22 @@ function createLocalBookingNotificationQueue({ sql, pool, send }) {
     },
 
     async deliverReminder(booking, recordOutcome) {
-      const eventId = bookingNotificationEventId(REMINDER, booking.id);
+      const eventId = bookingNotificationEventId(REMINDER, booking.id, booking.reminderScheduleVersion);
       const connection = await pool.connect();
       // The caller holds the booking action lock. Claim the stable event in a
       // separate, committed statement before calling the stub.
       const { recordset: [event] } = await connection.request()
         .input("eventId", sql.NVarChar(90), eventId)
         .input("bookingId", sql.NVarChar(128), booking.id)
+        .input("scheduleVersion", sql.NVarChar(16), booking.reminderScheduleVersion ?? null)
         .query(`IF NOT EXISTS (SELECT 1 FROM dbo.BookingNotificationEvents WHERE EventId = @eventId)
           BEGIN
-            INSERT INTO dbo.BookingNotificationEvents (EventId, BookingId, EventType, Language, Status, ClaimedAt)
+            INSERT INTO dbo.BookingNotificationEvents (EventId, BookingId, EventType, Language, Status, ClaimedAt, ScheduleVersion)
               OUTPUT inserted.Status, inserted.Language, CONVERT(bit, 1) AS Claimed
               SELECT @eventId, @bookingId, N'booking_reminder', COALESCE((
                 SELECT Language FROM dbo.BookingNotificationEvents
                 WHERE BookingId = @bookingId AND EventType = N'booking_confirmation'
-              ), N'en'), N'processing', SYSUTCDATETIME();
+              ), N'en'), N'processing', SYSUTCDATETIME(), @scheduleVersion;
           END
           ELSE SELECT Status, CompletedAt, CONVERT(bit, 0) AS Claimed FROM dbo.BookingNotificationEvents WHERE EventId = @eventId;`);
       if (!event.Claimed) {

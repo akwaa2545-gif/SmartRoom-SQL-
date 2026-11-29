@@ -27,8 +27,8 @@ function createNotificationQueueClaims({ sql, pool }) {
             ORDER BY ScheduledAt ASC
           )
           UPDATE due SET Status = N'processing', ProcessingStartedAt = SYSUTCDATETIME(), AttemptCount = AttemptCount + 1, UpdatedAt = SYSUTCDATETIME()
-          OUTPUT inserted.BookingId;`);
-        return result.recordset.map(record => record.BookingId);
+          OUTPUT inserted.BookingId, CONVERT(varchar(33), inserted.ProcessingStartedAt, 126) AS Lease;`);
+        return result.recordset;
       });
     },
 
