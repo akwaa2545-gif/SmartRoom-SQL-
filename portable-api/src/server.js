@@ -1539,8 +1539,8 @@ async function recordAudit({
   roomName = null,
   errorCode = null,
   errorMessage = null,
-}) {
-  const connection = await pool.connect();
+}, transaction) {
+  const connection = transaction ?? await pool.connect();
   await connection
     .request()
     .input("id", sql.UniqueIdentifier, require("node:crypto").randomUUID())
@@ -1668,18 +1668,23 @@ async function deliverSqlBookingEmail(bookingId, booking) {
   const appUrl = config.appBaseUrl;
   const message = buildReminderMessage(bookingId, booking, appUrl);
   const transaction = new sql.Transaction(pool);
+  const audit = { email, subject, bookingId, bookingTitle: booking.title || "", roomId: booking.roomId || "" };
+  const eligible = `Id = @bookingId AND Status = N'CONFIRMED' AND ActualStartTime IS NULL
+          AND ActualEndTime IS NULL AND EndTime > SYSUTCDATETIME()
+          AND ${bookingIsNotDeleted("@bookingId")}`;
+  let localDelivery;
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try {
     await acquireBookingTransactionLock(transaction, bookingId);
     const claimed = await transaction
       .request()
       .input("bookingId", sql.NVarChar(128), bookingId)
-      .query(`UPDATE dbo.Bookings
+      .query(localBookingNotifications
+        ? `SELECT 1 AS UpdatedCount FROM dbo.Bookings WITH (UPDLOCK, HOLDLOCK) WHERE ${eligible};`
+        : `UPDATE dbo.Bookings
         SET VerificationEmailStatus = N'sending',
             VerificationEmailFailedAt = NULL, UpdatedAt = SYSUTCDATETIME()
-        WHERE Id = @bookingId AND Status = N'CONFIRMED' AND ActualStartTime IS NULL
-          AND ActualEndTime IS NULL AND EndTime > SYSUTCDATETIME()
-          AND ${bookingIsNotDeleted("@bookingId")};
+        WHERE ${eligible};
         SELECT @@ROWCOUNT AS UpdatedCount;`);
     if ((claimed.recordset[0]?.UpdatedCount || 0) !== 1) {
       throw new ApiError(
@@ -1689,7 +1694,15 @@ async function deliverSqlBookingEmail(bookingId, booking) {
       );
     }
     if (localBookingNotifications) {
-      await localBookingNotifications.deliverReminder(await loadSqlBooking(bookingId, transaction));
+      localDelivery = await localBookingNotifications.deliverReminder(
+        await loadSqlBooking(bookingId, transaction),
+        (auditTransaction, cause) => recordAudit({
+          ...audit,
+          status: cause ? "failed" : "successful",
+          errorCode: cause ? cause.code || "internal" : null,
+          errorMessage: cause?.message,
+        }, auditTransaction),
+      );
     } else {
       await callFlow(
         config.emailFlowUrl,
@@ -1701,38 +1714,36 @@ async function deliverSqlBookingEmail(bookingId, booking) {
     const errorMessage =
       cause instanceof Error ? cause.message : "Email delivery failed.";
     await transaction.rollback().catch(() => undefined);
-    await recordAuditBestEffort({
-      email,
-      subject,
-      status: "failed",
-      bookingId,
-      bookingTitle: booking.title || "",
-      roomId: booking.roomId || "",
-      errorCode: cause instanceof ApiError ? cause.code : "internal",
-      errorMessage,
-    });
+    if (!localBookingNotifications) {
+      await recordAuditBestEffort({
+        ...audit,
+        status: "failed",
+        errorCode: cause instanceof ApiError ? cause.code : "internal",
+        errorMessage,
+      });
+    }
     throw cause;
   }
   try {
-    await transaction
-      .request()
-      .input("bookingId", sql.NVarChar(128), bookingId)
-      .query(
+    const request = transaction.request().input("bookingId", sql.NVarChar(128), bookingId);
+    if (localDelivery) {
+      await request.input("completedAt", sql.DateTime2, localDelivery.completedAt)
+        .input("replayed", sql.Bit, localDelivery.replayed)
+        .query(`UPDATE dbo.Bookings SET VerificationEmailStatus = N'sent',
+          VerificationEmailSentAt = CASE WHEN @replayed = 1 THEN COALESCE(VerificationEmailSentAt, @completedAt) ELSE @completedAt END,
+          VerificationEmailFailedAt = NULL, UpdatedAt = SYSUTCDATETIME()
+          WHERE Id = @bookingId AND (@replayed = 0 OR ISNULL(VerificationEmailStatus, N'') <> N'sent' OR VerificationEmailSentAt IS NULL);`);
+    } else {
+      await request.query(
         `UPDATE dbo.Bookings SET VerificationEmailStatus = N'sent', VerificationEmailSentAt = SYSUTCDATETIME(), UpdatedAt = SYSUTCDATETIME() WHERE Id = @bookingId;`,
       );
+    }
     await transaction.commit();
   } catch (cause) {
     await transaction.rollback().catch(() => undefined);
     throw cause;
   }
-  await recordAuditBestEffort({
-    email,
-    subject,
-    status: "successful",
-    bookingId,
-    bookingTitle: booking.title || "",
-    roomId: booking.roomId || "",
-  });
+  if (!localBookingNotifications) await recordAuditBestEffort({ ...audit, status: "successful" });
 }
 
 async function queueOrSendBookingEmail(input, requesterUid) {

@@ -44,47 +44,86 @@ test("local preview transport sends only to the discard endpoint and disallows r
   assert.deepEqual(JSON.parse(options.body), payload);
 });
 
-function reminderFixture(send) {
-  let status;
+function reminderFixture(send, initialEvent = {}) {
+  let { status, completedAt } = initialEvent;
   let claimCount = 0;
+  let transactionCount = 0;
+  const audit = [];
+  const pool = { async connect() { return this; }, request() {
+    const inputs = {};
+    return {
+      input(name, _type, value) { inputs[name] = value; return this; },
+      async query(command) {
+        if (command.startsWith("IF NOT EXISTS")) {
+          if (status) return { recordset: [{ Claimed: false, Status: status, CompletedAt: completedAt }] };
+          status = "processing";
+          claimCount += 1;
+          return { recordset: [{ Claimed: true, Status: status, Language: "ja-JP" }] };
+        }
+        if (status !== "processing") return { recordset: [] };
+        status = inputs.state;
+        completedAt = new Date();
+        return { recordset: [{ CompletedAt: completedAt }] };
+      },
+    };
+  } };
   const service = createLocalBookingNotificationQueue({
-    sql: { NVarChar: Number }, send,
-    pool: { async connect() { return this; }, request() {
-      const inputs = {};
-      return {
-        input(name, _type, value) { inputs[name] = value; return this; },
-        async query(command) {
-          if (command.startsWith("IF NOT EXISTS")) {
-            if (status) return { recordset: [{ Claimed: false, Status: status }] };
-            status = "processing";
-            claimCount += 1;
-            return { recordset: [{ Claimed: true, Status: status, Language: "ja-JP" }] };
-          }
-          status = inputs.state;
-          return {};
-        },
-      };
+    sql: { NVarChar: Number, ISOLATION_LEVEL: { READ_COMMITTED: "read-committed" }, Transaction: class {
+      request() { return pool.request(); }
+      async begin() { this.previous = { status, completedAt }; }
+      async commit() { audit.push(...(this.audit ?? [])); transactionCount += 1; }
+      async rollback() { ({ status, completedAt } = this.previous); }
     } },
+    send, pool,
   });
-  return { ...service, claimCount: () => claimCount, status: () => status };
+  return { ...service, claimCount: () => claimCount, status: () => status, audit, transactionCount: () => transactionCount,
+    recordOutcome(transaction, error, time) {
+      transaction.audit = [{ status: error ? "failed" : "successful", message: error?.message, time }];
+    },
+  };
 }
 
 test("an accepted reminder is never sent a second time", async () => {
   const calls = [];
   const fixture = reminderFixture(async (...args) => { calls.push(args); });
-  await fixture.deliverReminder(booking);
-  await fixture.deliverReminder(booking);
+  const sent = await fixture.deliverReminder(booking, fixture.recordOutcome);
+  const replay = await fixture.deliverReminder(booking, fixture.recordOutcome);
   assert.equal(fixture.claimCount(), 1);
   assert.deepEqual(calls, [[REMINDER, booking, "ja-JP"]]);
   assert.equal(fixture.status(), "accepted");
+  assert.deepEqual(sent, { replayed: false, completedAt: fixture.audit[0]?.time });
+  assert.deepEqual(replay, { replayed: true, completedAt: sent.completedAt });
+  assert.deepEqual(fixture.audit.map(entry => entry.status), ["successful"]);
+  assert.equal(fixture.transactionCount(), 1);
 });
 
 test("a reminder with uncertain delivery is held for review", async () => {
   const fixture = reminderFixture(async () => { throw new Error("Stub timed out"); });
-  await assert.rejects(fixture.deliverReminder(booking), /Stub timed out/);
+  await assert.rejects(fixture.deliverReminder(booking, fixture.recordOutcome), /Stub timed out/);
   assert.equal(fixture.status(), "uncertain");
-  await assert.rejects(fixture.deliverReminder(booking), /unresolved delivery/);
+  await assert.rejects(fixture.deliverReminder(booking, fixture.recordOutcome), /unresolved delivery/);
   assert.equal(fixture.claimCount(), 1);
+  assert.deepEqual(fixture.audit.map(({ status, message }) => [status, message]), [["failed", "Stub timed out"]]);
+});
+
+test("a reminder accepted before this change keeps its existing audit and is not sent", async () => {
+  const completedAt = new Date("2026-11-29T02:57:30.500Z");
+  const fixture = reminderFixture(async () => assert.fail("replay must not call transport"), {
+    status: "accepted", completedAt,
+  });
+  assert.deepEqual(await fixture.deliverReminder(booking, fixture.recordOutcome), { replayed: true, completedAt });
+  assert.deepEqual(fixture.audit, []);
+  assert.equal(fixture.transactionCount(), 0);
+});
+
+test("a failed audit insert rolls back the delivery state without sending again", async () => {
+  let sends = 0;
+  const fixture = reminderFixture(async () => { sends += 1; });
+  await assert.rejects(fixture.deliverReminder(booking, async () => { throw new Error("Audit unavailable"); }), /Audit unavailable/);
+  assert.equal(fixture.status(), "processing");
+  await assert.rejects(fixture.deliverReminder(booking, fixture.recordOutcome), /unresolved delivery/);
+  assert.equal(sends, 1);
+  assert.deepEqual(fixture.audit, []);
 });
 
 test("confirmation claim commits before delivery and the event cannot be claimed twice", async () => {
@@ -110,7 +149,7 @@ test("confirmation claim commits before delivery and the event cannot be claimed
           if (name === "state") status = value;
           return this;
         },
-        async query() {},
+        async query() { return { recordset: [] }; },
       };
     } },
     async send(type, details, language) {
