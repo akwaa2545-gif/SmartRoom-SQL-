@@ -49,9 +49,9 @@ Open `http://127.0.0.1:3000`. Vite validates the API URL and restricts browser d
 
 ### Portable booking privacy
 
-Shared schedules expose the room, interval, status, check-in indicator, meeting title, organizer display name and booking department. The API discloses email, employee ID, desk number and directory details only for the Firebase creator's own bookings or through an active SQL-backed Admin session. Single and batch creation use the creator view. Creator UIDs and verification credentials stay server-side. Public mascot and rank associations use booking IDs.
+Authenticated schedule viewers receive the room, interval, status, check-in indicator, meeting title, organizer display name, booking department, job position, and desk number. The API discloses email, employee ID, exact check-in timestamps, and other directory details only for the Firebase creator's own bookings or through an active SQL-backed Admin session. Single and batch creation use the creator view. Creator UIDs and verification credentials stay server-side. Public mascot and rank associations use booking IDs.
 
-Before release, confirm with IT which staff can see organizer names, departments, meeting titles, and historical activity, and whether the Admin roles should see desk numbers or directory job positions. Mailbox lookup for the booking form and the names in the public leaderboard have separate disclosure needs.
+Before release, confirm with IT the audience for shared organizer names, departments, meeting titles, and historical activity. Mailbox lookup for the booking form and names in the public leaderboard have separate disclosure needs.
 
 ## First-time setup
 

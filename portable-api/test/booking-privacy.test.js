@@ -16,7 +16,8 @@ test("schedule watchers receive only display and availability fields, regardless
   const result = projectBooking(booking);
   assert.deepEqual(result, {
     id: booking.id, roomId: booking.roomId, title: booking.title, organizer: booking.organizer,
-    department: booking.department, startTime: booking.startTime.toISOString(), endTime: booking.endTime.toISOString(),
+    department: booking.department, deskNumber: booking.deskNumber, emailJobTitle: booking.emailJobTitle,
+    startTime: booking.startTime.toISOString(), endTime: booking.endTime.toISOString(),
     status: booking.status, hasCheckedIn: false, actualEndTime: null, canCancel: false,
   });
   const checkedIn = projectBooking({ ...booking, actualStartTime: booking.startTime });
