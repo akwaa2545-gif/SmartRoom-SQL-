@@ -22,6 +22,7 @@ const { archiveExpiredSqlBooking } = require("./booking-archive");
 const { ADMIN_DELETION_REASON, bookingIsNotDeleted, deleteSqlBooking } = require("./booking-deletion");
 const { isVerificationToken, verifyBookingCredential, verifySqlBookingToken } = require("./booking-verification");
 const { createSqlAdminUserService } = require("./admin-users");
+const { createSqlAdminSessionService } = require("./admin-sessions");
 const {
   currentBangkokMonth,
   leaderboardEntries,
@@ -46,7 +47,6 @@ const {
 const {
   verifyPassword,
   createSession,
-  verifySession,
 } = require("./admin-auth");
 const {
   getAdminDeviceLabel,
@@ -65,6 +65,7 @@ if (localMode) {
 }
 const pool = new sql.ConnectionPool(config.sql);
 const adminUsers = createSqlAdminUserService({ sql, pool });
+const adminSessions = createSqlAdminSessionService({ sql, pool, secret: adminSessionSecret });
 const {
   createSingle: createSqlBooking,
   createBatch: createSqlBookingBatch,
@@ -338,76 +339,19 @@ function reportAdminActivityError(cause) {
   });
 }
 
-async function createAdminSessionActivity(sessionId, account, request, expiresAt) {
-  if (!sessionId || !account?.Id) return;
+async function pruneAdminSessions() {
   try {
-    const metadata = getAdminSessionRequestMetadata(request);
     const connection = await pool.connect();
     await connection
       .request()
-      .input("sessionId", sql.UniqueIdentifier, sessionId)
-      .input("adminId", sql.UniqueIdentifier, account.Id)
-      .input("username", sql.NVarChar(128), account.Username)
-      .input("role", sql.NVarChar(20), account.Role)
-      .input("ipAddress", sql.NVarChar(64), metadata.ipAddress)
-      .input("userAgent", sql.NVarChar(512), metadata.userAgent)
-      .input("deviceLabel", sql.NVarChar(120), metadata.deviceLabel)
-      .input("expiresAt", sql.DateTime2, expiresAt)
       .input(
         "retentionCutoff",
         sql.DateTime2,
         new Date(Date.now() - ADMIN_SESSION_RETENTION_MS),
       )
-      .query(`INSERT INTO dbo.SmartRoomAdminSessions
-          (SessionId, AdminId, Username, Role, IpAddress, UserAgent, DeviceLabel, ExpiresAt)
-        VALUES
-          (@sessionId, @adminId, @username, @role, @ipAddress, @userAgent, @deviceLabel, @expiresAt);
-        DELETE FROM dbo.SmartRoomAdminSessions
+      .query(`DELETE FROM dbo.SmartRoomAdminSessions
         WHERE ExpiresAt < @retentionCutoff
           OR RevokedAt < @retentionCutoff;`);
-  } catch (cause) {
-    // The activity table is an observability feature. A missing migration must
-    // not prevent a valid administrator from signing in.
-    reportAdminActivityError(cause);
-  }
-}
-
-async function touchAdminSession(session, request) {
-  if (!session?.sid) return;
-  try {
-    const metadata = getAdminSessionRequestMetadata(request);
-    const connection = await pool.connect();
-    await connection
-      .request()
-      .input("sessionId", sql.UniqueIdentifier, session.sid)
-      .input("username", sql.NVarChar(128), session.username)
-      .input("ipAddress", sql.NVarChar(64), metadata.ipAddress)
-      .input("userAgent", sql.NVarChar(512), metadata.userAgent)
-      .input("deviceLabel", sql.NVarChar(120), metadata.deviceLabel)
-      .query(`UPDATE dbo.SmartRoomAdminSessions
-        SET LastSeenAt = SYSUTCDATETIME(),
-            IpAddress = @ipAddress,
-            UserAgent = @userAgent,
-            DeviceLabel = @deviceLabel
-        WHERE SessionId = @sessionId
-          AND Username = @username
-          AND RevokedAt IS NULL
-          AND ExpiresAt > SYSUTCDATETIME();`);
-  } catch (cause) {
-    reportAdminActivityError(cause);
-  }
-}
-
-async function revokeAdminSession(session) {
-  if (!session?.sid) return;
-  try {
-    const connection = await pool.connect();
-    await connection
-      .request()
-      .input("sessionId", sql.UniqueIdentifier, session.sid)
-      .query(`UPDATE dbo.SmartRoomAdminSessions
-        SET RevokedAt = SYSUTCDATETIME()
-        WHERE SessionId = @sessionId AND RevokedAt IS NULL;`);
   } catch (cause) {
     reportAdminActivityError(cause);
   }
@@ -466,7 +410,7 @@ async function listAdminSessions(session) {
         createdAt: toIsoDate(record.CreatedAt),
         lastSeenAt: toIsoDate(record.LastSeenAt),
         expiresAt: toIsoDate(record.ExpiresAt),
-        isCurrent: Boolean(session.sid && record.SessionId === session.sid),
+        isCurrent: String(record.SessionId || "").toLowerCase() === session.sid.toLowerCase(),
       })),
       summary: {
         totalAdminAccounts: Number(summary.TotalAdminAccounts || 0),
@@ -549,41 +493,21 @@ async function loginAdmin(request, input) {
     adminSessionSecret,
     expiresAt,
   );
-  await createAdminSessionActivity(
-    sessionId,
-    account,
-    request,
-    new Date(expiresAt),
-  );
+  await adminSessions.persist(sessionId, account, getAdminSessionRequestMetadata(request), new Date(expiresAt));
+  await pruneAdminSessions();
   return {
     user,
     token,
   };
 }
 
-async function requireAdminSession(request) {
-  const header = request.headers.authorization || "";
-  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  const session = verifySession(token, adminSessionSecret);
-  if (!session)
-    throw new ApiError(
-      401,
-      "admin-session-required",
-      "Please sign in to Admin again.",
-    );
-  const account = await getAdminAccount(session.username);
-  if (
-    !account ||
-    account.Role !== session.role ||
-    account.SessionVersion !== session.sessionVersion
-  )
-    throw new ApiError(
-      401,
-      "admin-session-required",
-      "Please sign in to Admin again.",
-    );
-  await touchAdminSession(session, request);
-  return session;
+function readAdminToken(request) {
+  const header = request.headers.authorization;
+  return typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : "";
+}
+
+function requireAdminSession(request) {
+  return adminSessions.validate(readAdminToken(request), getAdminSessionRequestMetadata(request));
 }
 
 function escapeHtml(value) {
@@ -2915,8 +2839,7 @@ const requestHandler = async (request, response) => {
       request.method === "POST" &&
       url.pathname === "/api/admin/session/logout"
     ) {
-      const session = await requireAdminSession(request);
-      await revokeAdminSession(session);
+      await adminSessions.revoke(readAdminToken(request));
       return json(response, 200, { success: true, data: { revoked: true } });
     }
     if (request.method === "GET" && url.pathname === "/api/admin/sessions") {

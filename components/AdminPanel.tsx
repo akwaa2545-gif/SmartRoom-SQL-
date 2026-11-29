@@ -425,6 +425,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginErrorKey, setLoginErrorKey] = useState<'' | 'invalidUserPass'>('');
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   // Data State with Firebase Persistence
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
@@ -2501,8 +2502,24 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
             {uiText(language, 'Admin Guide', 'คู่มือแอดมิน', '管理者ガイド', '管理員指南', '管理员指南')}
           </button>
           <button
-            onClick={() => {
-              logoutPortableAdmin();
+            disabled={isLoggingOut}
+            onClick={async () => {
+              if (isPortable) {
+                setIsLoggingOut(true);
+                try {
+                  await logoutPortableAdmin();
+                } catch {
+                  showNotification(uiText(language,
+                    'Admin sign-out could not be confirmed. Try again.',
+                    'ไม่สามารถยืนยันการออกจากระบบผู้ดูแลได้ โปรดลองอีกครั้ง',
+                    '管理者のログアウトを確認できませんでした。もう一度お試しください。',
+                    '無法確認管理員已登出，請再試一次。',
+                    '无法确认管理员已退出，请重试。'), 'error');
+                  return;
+                } finally {
+                  setIsLoggingOut(false);
+                }
+              }
               updateCurrentUser(null);
               setLoginUsername('');
               setLoginPassword('');

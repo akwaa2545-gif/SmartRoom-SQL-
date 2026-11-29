@@ -311,26 +311,34 @@ export const loginPortableAdmin = async (username: string, password: string) => 
   saveAdminSessionToken(adminSessionToken);
   return payload.data.user;
 };
-export const logoutPortableAdmin = () => {
-  const token = adminSessionToken;
+const clearAdminSession = (token: string) => {
+  if (adminSessionToken !== token) return;
   adminSessionToken = '';
   saveAdminSessionToken('');
-  if (token && apiBaseUrl) {
-    void fetchFromApi('/api/admin/session/logout', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}` },
-      keepalive: true,
-    }).catch(() => undefined);
+};
+export const logoutPortableAdmin = async () => {
+  const token = adminSessionToken;
+  if (!token) return;
+  const response = await fetchFromApi('/api/admin/session/logout', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}` },
+    keepalive: true,
+  });
+  if (response.status !== 401) {
+    const result = await response.json().catch(() => ({})) as { success?: boolean; data?: { revoked?: boolean } };
+    if (!response.ok || !result.success || result.data?.revoked !== true) throw new Error('Admin logout failed.');
   }
+  clearAdminSession(token);
 };
 const requestPortableAdmin = async <T>(path: string, init?: RequestInit): Promise<T> => {
-  if (!adminSessionToken) throw new Error('Please sign in to Admin again.');
+  const token = adminSessionToken;
+  if (!token) throw new Error('Please sign in to Admin again.');
   const response = await fetchFromApi(path, {
     ...init,
-    headers: { authorization: `Bearer ${adminSessionToken}`, ...(init?.headers || {}) },
+    headers: { authorization: `Bearer ${token}`, ...(init?.headers || {}) },
   });
   const result = await response.json().catch(() => ({})) as { success?: boolean; data?: T; error?: { message?: string } };
-  if (response.status === 401) logoutPortableAdmin();
+  if (response.status === 401) clearAdminSession(token);
   if (!response.ok || !result.success) throw new Error(result.error?.message || 'Admin request failed.');
   return result.data as T;
 };
@@ -340,10 +348,11 @@ export const heartbeatPortableAdminSession = () => requestPortableAdmin<{ lastSe
 export const getPortableAdminMascotAssignments = () => requestPortableAdmin<{ assignments?: PortableAdminMascotAssignment[] }>('/api/admin/mascot-assignments');
 
 export const runPortableAdminTool = async <T>(tool: string, payload: Record<string, unknown>) => {
-  if (!adminSessionToken) throw new Error('Please sign in to Admin again.');
-  const response = await fetchFromApi('/api/admin/tools', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${adminSessionToken}` }, body: JSON.stringify({ tool, payload }) });
+  const token = adminSessionToken;
+  if (!token) throw new Error('Please sign in to Admin again.');
+  const response = await fetchFromApi('/api/admin/tools', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ tool, payload }) });
   const result = await response.json().catch(() => ({})) as { success?: boolean; data?: T; error?: { message?: string; code?: string } };
-  if (response.status === 401) logoutPortableAdmin();
+  if (response.status === 401) clearAdminSession(token);
   if (!response.ok || !result.success) {
     throw Object.assign(new Error(result.error?.message || 'Admin tool request failed.'), {
       code: result.error?.code,
@@ -368,10 +377,11 @@ export const deletePortableAdminUser = (id: string) =>
 export const deletePortableAdminBooking = (bookingId: string) =>
   runPortableAdminTool<{ bookingId: string; deleted: boolean }>('delete_booking', { bookingId });
 export const getPortableAdminEmailHistory = async () => {
-  if (!adminSessionToken) throw new Error('Please sign in to Admin again.');
-  const response = await fetchFromApi('/api/admin/email-history?limit=200', { headers: { authorization: `Bearer ${adminSessionToken}` } });
+  const token = adminSessionToken;
+  if (!token) throw new Error('Please sign in to Admin again.');
+  const response = await fetchFromApi('/api/admin/email-history?limit=200', { headers: { authorization: `Bearer ${token}` } });
   const result = await response.json().catch(() => ({})) as { success?: boolean; data?: { history?: unknown[] }; error?: { message?: string } };
-  if (response.status === 401) logoutPortableAdmin();
+  if (response.status === 401) clearAdminSession(token);
   if (!response.ok || !result.success) throw new Error(result.error?.message || 'Email history request failed.');
   return result.data?.history || [];
 };
