@@ -47,6 +47,12 @@ Open `http://127.0.0.1:3000`. Vite validates the API URL and restricts browser d
 - For both booking create routes, pass an ISO start and end with a UTC offset. Advance bookings use the default `mode: "advance"`. For `mode: "book-now"`, `startTime` is the earliest acceptable start on the selected Bangkok date and SQL resolves the actual start. Optional `latestStartTime` is an exclusive bound for rejecting a selection that has crossed a slot boundary. Send adjacent free fragments as one continuous reservation. Each range in a batch must qualify independently, and all ranges commit together.
 - Set `BOOKING_MIN_ADVANCE_MINUTES` or `BOOKING_MIN_BOOK_NOW_MINUTES` in the API process environment to override the defaults of 20 and 5 minutes. New bookings starting within 15 minutes return `confirmation-only` eligibility and do not queue a reminder. Other new bookings retain the 15-minute reminder. This API change enables no new confirmation delivery channel.
 
+### Portable booking privacy
+
+Shared schedules expose the room, interval, status, check-in indicator, meeting title, organizer display name and booking department. The API discloses email, employee ID, desk number and directory details only for the Firebase creator's own bookings or through an active SQL-backed Admin session. Single and batch creation use the creator view. Creator UIDs and verification credentials stay server-side. Public mascot and rank associations use booking IDs.
+
+Before release, confirm with IT which staff can see organizer names, departments, meeting titles, and historical activity, and whether the Admin roles should see desk numbers or directory job positions. Mailbox lookup for the booking form and the names in the public leaderboard have separate disclosure needs.
+
 ## First-time setup
 
 1. Install Node.js 20 LTS on the PC.

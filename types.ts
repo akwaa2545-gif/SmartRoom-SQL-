@@ -72,6 +72,7 @@ export interface Booking {
   deskNumber?: string;
   createdAt?: any;
   actualStartTime?: Date;
+  hasCheckedIn?: boolean;
   actualEndTime?: Date;
   noShowMarkedAt?: any;
   verifiedAt?: any;

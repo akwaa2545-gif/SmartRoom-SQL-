@@ -5,6 +5,7 @@ import { PortableLeaderboardEntry } from "./portableMailApi";
 export type LeaderboardPeriod = "current_month" | "last_month" | "all_time";
 
 export interface UserLeaderboardItem {
+  bookingId?: string;
   rank: number;
   name: string;
   department: string;
@@ -129,6 +130,7 @@ export const calculateLeaderboardStats = (
   const userMap = new Map<
     string,
     {
+      bookingId?: string;
       name: string;
       department: string;
       employeeId?: string;
@@ -189,6 +191,7 @@ export const calculateLeaderboardStats = (
       );
 
       const existing = userMap.get(key) || {
+        bookingId: b.id,
         name: candidateName,
         department: dept,
         employeeId: b.employeeId,
@@ -218,7 +221,7 @@ export const calculateLeaderboardStats = (
 
       existing.totalMinutes += durationMin;
       existing.totalBookings += 1;
-      if (b.status === BookingStatus.VERIFIED || b.actualStartTime) {
+      if (b.status === BookingStatus.VERIFIED || b.actualStartTime || b.hasCheckedIn) {
         existing.verifiedBookings += 1;
       }
       if (
@@ -238,6 +241,7 @@ export const calculateLeaderboardStats = (
     )
     .map((item, index) => ({
       rank: index + 1,
+      bookingId: item.bookingId,
       name: item.name,
       department: item.department,
       employeeId: item.employeeId,

@@ -1,4 +1,6 @@
 const { randomUUID } = require("node:crypto");
+const { projectBooking } = require("./booking-privacy");
+const { encodeBookingVersion } = require("./booking-management");
 const {
   ApiError,
   assertBookingId,
@@ -152,15 +154,11 @@ function parseBatch(input, yageoDomain) {
 }
 
 function bookingResponse(booking) {
-  return {
+  return projectBooking({
     ...booking,
-    startTime: booking.startTime.toISOString(),
-    endTime: booking.endTime.toISOString(),
-    createdAt: booking.createdAt.toISOString(),
-    verificationEmailScheduledAt: booking.verificationEmailScheduledAt?.toISOString() ?? null,
+    bookingVersion: encodeBookingVersion(booking.bookingVersion),
     notificationEligibility: booking.verificationEmailStatus === "queued" ? "confirmation-and-reminder" : "confirmation-only",
-    canCancel: true,
-  };
+  }, { owner: true });
 }
 
 async function lockBookingRoom(sql, transaction, roomId) {
@@ -252,14 +250,15 @@ async function writeBooking(sql, transaction, booking, requesterUid) {
     .input("closedAt", sql.DateTime2, closesAt)
     .input("emailStatus", sql.NVarChar(20), scheduledAt ? "queued" : "skipped")
     .query(`INSERT INTO dbo.Bookings (Id, RoomId, Title, Organizer, Department, EmployeeId, DeskNumber, Email, EmailDisplayName, EmailJobTitle, EmailDepartment, CreatedByUid, StartTime, EndTime, VerificationEmailStatus, VerificationEmailScheduledAt, VerificationWindowOpenedAt, VerificationWindowClosedAt, VerificationTokenHash, VerificationTokenCreatedAt, VerificationTokenExpiresAt)
-      OUTPUT inserted.Id AS id, inserted.RoomId AS roomId, inserted.Title AS title, inserted.Organizer AS organizer,
-        inserted.Department AS department, inserted.EmployeeId AS employeeId, inserted.DeskNumber AS deskNumber,
-        inserted.Email AS email, inserted.EmailDisplayName AS emailDisplayName, inserted.EmailJobTitle AS emailJobTitle,
-        inserted.EmailDepartment AS emailDepartment, inserted.StartTime AS startTime, inserted.EndTime AS endTime,
-        inserted.CreatedAt AS createdAt, inserted.Status AS status, inserted.VerificationEmailStatus AS verificationEmailStatus,
-        inserted.VerificationEmailScheduledAt AS verificationEmailScheduledAt,
-        LOWER(CONVERT(char(16), inserted.BookingVersion, 2)) AS bookingVersion
-      VALUES (@id, @roomId, @title, @organizer, @department, @employeeId, @deskNumber, @email, @displayName, @jobTitle, @emailDepartment, @createdByUid, @startTime, @endTime, @emailStatus, @scheduledAt, @openedAt, @closedAt, NULL, NULL, NULL);`);
+      VALUES (@id, @roomId, @title, @organizer, @department, @employeeId, @deskNumber, @email, @displayName, @jobTitle, @emailDepartment, @createdByUid, @startTime, @endTime, @emailStatus, @scheduledAt, @openedAt, @closedAt, NULL, NULL, NULL);
+      SELECT Id AS id, RoomId AS roomId, Title AS title, Organizer AS organizer,
+        Department AS department, EmployeeId AS employeeId, DeskNumber AS deskNumber,
+        Email AS email, EmailDisplayName AS emailDisplayName, EmailJobTitle AS emailJobTitle,
+        EmailDepartment AS emailDepartment, StartTime AS startTime, EndTime AS endTime,
+        CreatedAt AS createdAt, Status AS status, VerificationEmailStatus AS verificationEmailStatus,
+        VerificationEmailScheduledAt AS verificationEmailScheduledAt, VerificationWindowOpenedAt AS verificationWindowOpenedAt,
+        VerificationWindowClosedAt AS verificationWindowClosedAt, BookingVersion AS bookingVersion
+      FROM dbo.Bookings WHERE Id = @id;`);
   if (scheduledAt) {
     await transaction.request()
       .input("bookingId", sql.NVarChar(128), id)

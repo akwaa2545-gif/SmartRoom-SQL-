@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Crown, Trophy, Medal, Sparkles, Building2, Users, Calendar, ArrowLeft, TrendingUp, Search, Clock, CheckCircle2, Award, BarChart3, Filter } from 'lucide-react';
 import { Booking, Room } from '../types';
 import { getPortableLeaderboard, isPortableMailApiEnabled, PortableLeaderboard } from '../utils/portableMailApi';
-import { calculateLeaderboardStats, formatDurationHours, LeaderboardPeriod, getLeaderboardHonorInfo } from '../utils/leaderboardStats';
+import { calculateLeaderboardStats, formatDurationHours, LeaderboardPeriod, getLeaderboardHonorInfo, type UserLeaderboardItem } from '../utils/leaderboardStats';
 import { formatDepartment, type Language, uiText } from '../translations';
 import { getBookingDepartmentBadgeClass } from '../bookingVisualStyles';
 import { DEPARTMENTS } from '../constants';
@@ -63,7 +63,11 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
   }, []);
 
   const stats = useMemo(() => {
-    return calculateLeaderboardStats(bookings, rooms, period, leaderboardApi?.leaders);
+    // Use the same display identity for every viewer of the shared schedule.
+    const displayBookings = isPortableMailApiEnabled() ? bookings.map(booking => ({
+      ...booking, email: undefined, employeeId: '', emailDisplayName: undefined, emailDepartment: undefined,
+    })) : bookings;
+    return calculateLeaderboardStats(displayBookings, rooms, period, leaderboardApi?.leaders);
   }, [bookings, rooms, period, leaderboardApi]);
 
   const t = {
@@ -112,8 +116,9 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
   const topTwentyRooms = useMemo(() => stats.rooms.slice(0, 20), [stats.rooms]);
   const topTwentyDepartments = useMemo(() => stats.departments.slice(0, 20), [stats.departments]);
   const topThree = useMemo(() => stats.users.slice(0, 3), [stats.users]);
-  const getUserMascot = (email?: string) => {
-    const mascotId = mascotAssignments[normalizeMascotEmail(email)];
+  const getUserMascot = (user: UserLeaderboardItem) => {
+    const key = isPortableMailApiEnabled() ? user.bookingId : normalizeMascotEmail(user.email);
+    const mascotId = key && Object.hasOwn(mascotAssignments, key) ? mascotAssignments[key] : undefined;
     return mascotId ? getMascotOption(mascotId) : null;
   };
 
@@ -510,7 +515,7 @@ const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {topTwentyUsers.map((user) => {
                     const honor = getLeaderboardHonorInfo(user.rank, language);
-                    const mascot = period === 'current_month' ? getUserMascot(user.email) : null;
+                    const mascot = period === 'current_month' ? getUserMascot(user) : null;
                     const maxMinutes = topTwentyUsers[0]?.totalMinutes || 1;
                     const barPercent = Math.max(5, Math.round((user.totalMinutes / maxMinutes) * 100));
 

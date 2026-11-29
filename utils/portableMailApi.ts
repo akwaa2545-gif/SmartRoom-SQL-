@@ -1,5 +1,5 @@
 import { ensureFirebaseUser, isPortableLocalDevelopment } from '../firebase';
-import { MascotAssignments, isMascotId, normalizeMascotEmail } from './mascots';
+import { MascotAssignments, isMascotId } from './mascots';
 
 const viteEnvironment = (import.meta as unknown as { env?: { VITE_SMARTROOM_API_URL?: string } }).env;
 const apiBaseUrl = (viteEnvironment?.VITE_SMARTROOM_API_URL || '').trim().replace(/\/+$/, '');
@@ -65,7 +65,7 @@ export interface PortableBooking {
   title: string;
   organizer: string;
   department: string;
-  employeeId: string;
+  employeeId?: string;
   deskNumber?: string;
   email?: string;
   emailDisplayName?: string;
@@ -76,6 +76,7 @@ export interface PortableBooking {
   status: 'PENDING' | 'CONFIRMED' | 'VERIFIED' | 'REJECTED' | 'NO_SHOW' | 'MISSED_CHECK_IN';
   createdAt?: string;
   actualStartTime?: string;
+  hasCheckedIn?: boolean;
   actualEndTime?: string;
   noShowMarkedAt?: string;
   verifiedAt?: string;
@@ -273,12 +274,10 @@ export const archivePortableExpiredBooking = (bookingId: string, signal?: AbortS
 export const getPortableMaintenanceHistory = () => request<{ history: PortableMaintenanceHistoryRecord[] }>('/api/room-maintenance-history');
 export const getPortableLeaderboard = () => request<PortableLeaderboard>('/api/leaderboard');
 export const getPortableMascotAssignments = async (): Promise<MascotAssignments> => {
-  const data = await request<{ assignments?: Array<{ email?: string; mascotId?: string }> }>('/api/mascot-assignments');
-  return (data.assignments || []).reduce<MascotAssignments>((assignments, assignment) => {
-    const email = normalizeMascotEmail(assignment.email);
-    if (email && isMascotId(assignment.mascotId)) assignments[email] = assignment.mascotId;
-    return assignments;
-  }, {});
+  const data = await request<{ assignments?: Array<{ bookingId?: string; mascotId?: string }> }>('/api/mascot-assignments');
+  return Object.fromEntries((data.assignments || []).flatMap(({ bookingId, mascotId }) =>
+    bookingId && isMascotId(mascotId) ? [[bookingId, mascotId]] : [],
+  ));
 };
 
 export const requestPortableLocalNetworkAccess = async () => {
@@ -332,18 +331,22 @@ export const logoutPortableAdmin = async () => {
 };
 const requestPortableAdmin = async <T>(path: string, init?: RequestInit): Promise<T> => {
   const token = adminSessionToken;
-  if (!token) throw new Error('Please sign in to Admin again.');
+  if (!token) throw Object.assign(new Error('Please sign in to Admin again.'), { status: 401 });
   const response = await fetchFromApi(path, {
     ...init,
     headers: { authorization: `Bearer ${token}`, ...(init?.headers || {}) },
   });
   const result = await response.json().catch(() => ({})) as { success?: boolean; data?: T; error?: { message?: string } };
   if (response.status === 401) clearAdminSession(token);
-  if (!response.ok || !result.success) throw new Error(result.error?.message || 'Admin request failed.');
+  if (!response.ok || !result.success) {
+    throw Object.assign(new Error(result.error?.message || 'Admin request failed.'), { status: response.status });
+  }
   return result.data as T;
 };
 
 export const getPortableAdminSessions = () => requestPortableAdmin<PortableAdminSessionsResponse>('/api/admin/sessions');
+export const getPortableAdminBookings = (signal?: AbortSignal) =>
+  requestPortableAdmin<{ bookings: PortableBooking[] }>('/api/admin/bookings', { signal, cache: 'no-store' });
 export const heartbeatPortableAdminSession = () => requestPortableAdmin<{ lastSeenAt?: string; username?: string }>('/api/admin/session/heartbeat', { method: 'POST' });
 export const getPortableAdminMascotAssignments = () => requestPortableAdmin<{ assignments?: PortableAdminMascotAssignment[] }>('/api/admin/mascot-assignments');
 

@@ -93,6 +93,7 @@ import {
   archivePortableExpiredBooking,
   deletePortableAdminBooking,
   getPortableBookings,
+  getPortableAdminBookings,
   getPortableMaintenanceHistory,
   getPortableMascotAssignments,
   getPortableRooms,
@@ -164,6 +165,7 @@ const isBookingConflictError = (error: unknown) => {
 
 const parsePortableBooking = (booking: PortableBooking) => ({
   ...booking,
+  employeeId: booking.employeeId ?? "",
   startTime: new Date(booking.startTime),
   endTime: new Date(booking.endTime),
   createdAt: booking.createdAt ? new Date(booking.createdAt) : undefined,
@@ -453,6 +455,8 @@ const SmartRoomApplication: React.FC = () => {
   // --- DATABASE STATE (Real-time Firestore) ---
   const [rooms, setRooms] = useState<Room[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [portableAdminBookings, setPortableAdminBookings] = useState<Booking[]>([]);
+  const portableAdminBookingScope = useRef(0);
   const [mascotAssignments, setMascotAssignments] = useState<MascotAssignments>(
     {},
   );
@@ -652,6 +656,41 @@ const SmartRoomApplication: React.FC = () => {
       return null;
     }
   });
+
+  useEffect(() => {
+    if (!isPortableMailApiEnabled() || currentView !== "admin" || !adminUser) return;
+    const controller = new AbortController();
+    let inFlight = false;
+    const load = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const version = portableBookingMutationVersion.current;
+        const { bookings } = await getPortableAdminBookings(controller.signal);
+        if (controller.signal.aborted || version !== portableBookingMutationVersion.current) return;
+        setPortableAdminBookings(bookings.filter(booking =>
+          !deletedBookingIdsRef.current.has(booking.id) &&
+          booking.status !== BookingStatus.NO_SHOW && booking.status !== "MISSED_CHECK_IN",
+        ).map(parsePortableBooking));
+      } catch (cause) {
+        if (!controller.signal.aborted) {
+          setPortableAdminBookings([]);
+          if ((cause as { status?: number })?.status === 401) setAdminUser(null);
+          else console.warn("Portable Admin booking load failed:", cause);
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+    void load();
+    const timer = window.setInterval(() => void load(), 30_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      portableAdminBookingScope.current += 1;
+      setPortableAdminBookings([]);
+    };
+  }, [currentView, adminUser]);
 
   useEffect(() => {
     try {
@@ -1073,7 +1112,7 @@ const SmartRoomApplication: React.FC = () => {
       }
       const booking = bookingsRef.current.find(item =>
         (item.status === BookingStatus.PENDING || item.status === BookingStatus.CONFIRMED) &&
-        !item.actualStartTime && !item.actualEndTime &&
+        !item.hasCheckedIn && !item.actualStartTime && !item.actualEndTime &&
         now > item.startTime.getTime() + VERIFICATION_WINDOW_AFTER_MS &&
         !retryAfter.has(item.id),
       );
@@ -1345,6 +1384,7 @@ const SmartRoomApplication: React.FC = () => {
             portableBookingMutationVersion.current += 1;
             deletedBookingIdsRef.current.add(id);
             setBookings(previous => previous.filter(booking => booking.id !== id));
+            setPortableAdminBookings(previous => previous.filter(booking => booking.id !== id));
             showNotification(uiText(language, "Booking successfully deleted", "ลบการจองเรียบร้อย", "予約を削除しました", "已刪除預約", "已删除预订"), "success");
           } catch (error) {
             const details = error instanceof Error ? error.message : String(error);
@@ -1403,15 +1443,17 @@ const SmartRoomApplication: React.FC = () => {
     bookingId: string,
     fields?: Partial<Booking>,
   ) => {
+    const scope = portableAdminBookingScope.current;
     const { booking } = await runPortableAdminTool<{ booking: PortableBooking }>(operation, {
       bookingId,
       ...(fields && { fields: serializeBookingFields(fields) }),
     });
     const updated = parsePortableBooking(booking);
     portableBookingMutationVersion.current += 1;
-    setBookings(current => current.map(previous =>
-      previous.id === updated.id ? { ...previous, ...updated, canCancel: previous.canCancel } : previous,
-    ));
+    if (scope === portableAdminBookingScope.current) {
+      setPortableAdminBookings(current => current.map(previous => previous.id === updated.id ? updated : previous));
+    }
+    refreshPortableAvailability();
   };
 
   const handleUpdateBooking = async (
@@ -1481,6 +1523,7 @@ const SmartRoomApplication: React.FC = () => {
 
   const handleVerifyBooking = async (id: string) => {
     const isPortable = isPortableMailApiEnabled();
+    const scope = portableAdminBookingScope.current;
     try {
       if (isPortable) {
         await runPortableAdminTool("update_booking_verify_status", {
@@ -1509,7 +1552,7 @@ const SmartRoomApplication: React.FC = () => {
           });
         }
       }
-      setBookings((prev) =>
+      const updateVerified = (prev: Booking[]) =>
         prev.map((b) =>
           b.id === id
             ? {
@@ -1519,8 +1562,12 @@ const SmartRoomApplication: React.FC = () => {
                 actualStartTime: new Date(),
               }
             : b,
-        ),
-      );
+        );
+      if (isPortable) {
+        portableBookingMutationVersion.current += 1;
+        if (scope === portableAdminBookingScope.current) setPortableAdminBookings(updateVerified);
+        refreshPortableAvailability();
+      } else setBookings(updateVerified);
       showNotification(
         isPortable
           ? uiText(language, "Booking marked as verified.", "ทำเครื่องหมายการจองว่ายืนยันแล้ว", "予約を確認済みにしました。", "已將預約標記為已確認。", "已将预订标记为已确认。")
@@ -2220,7 +2267,9 @@ const SmartRoomApplication: React.FC = () => {
         >
           <AdminPanel
             rooms={effectiveRooms}
-            bookings={activeBookings}
+            bookings={isPortableMailApiEnabled()
+              ? portableAdminBookings.filter(booking => !isMissedCheckInBooking(booking, roomStatusNow))
+              : activeBookings}
             onDeleteBooking={handleDeleteBooking}
             onUpdateBooking={handleUpdateBooking}
             onApproveBooking={handleApproveBooking}

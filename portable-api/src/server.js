@@ -10,6 +10,7 @@ const sql = require("mssql");
 const { getConfig } = require("./config");
 const { createHealthResponse } = require("./health");
 const { createSqlBookingService } = require("./booking-creation");
+const { projectBooking, matchBookingMascots } = require("./booking-privacy");
 const { bookingMinimums } = require("./booking-availability");
 const { createSqlBookingManagementService, encodeBookingVersion } = require("./booking-management");
 const { createNotificationQueueClaims } = require("./notification-queue");
@@ -575,35 +576,32 @@ function parseDateFilter(value, name) {
   return date;
 }
 
-function sqlBookingAvailabilityForClient(record) {
-  return {
+function sqlBookingAvailabilityForClient(record, admin = false) {
+  return projectBooking({
     id: record.Id,
     roomId: record.RoomId,
     title: record.Title,
     organizer: record.Organizer,
     department: record.Department,
-    employeeId: record.EmployeeId || undefined,
-    deskNumber: record.DeskNumber || undefined,
-    email: record.Email || undefined,
-    emailDisplayName: record.EmailDisplayName || undefined,
-    emailJobTitle: record.EmailJobTitle || undefined,
-    emailDepartment: record.EmailDepartment || undefined,
-    startTime: toIsoDate(record.StartTime),
-    endTime: toIsoDate(record.EndTime),
+    employeeId: record.EmployeeId,
+    deskNumber: record.DeskNumber,
+    email: record.Email,
+    emailDisplayName: record.EmailDisplayName,
+    emailJobTitle: record.EmailJobTitle,
+    emailDepartment: record.EmailDepartment,
+    startTime: record.StartTime,
+    endTime: record.EndTime,
     status: record.Status,
-    actualStartTime: toIsoDate(record.ActualStartTime),
-    actualEndTime: toIsoDate(record.ActualEndTime),
-    verifiedAt: toIsoDate(record.VerifiedAt),
-    verificationEmailStatus: record.VerificationEmailStatus || undefined,
-    createdAt: toIsoDate(record.CreatedAt),
-    verificationEmailScheduledAt: toIsoDate(
-      record.VerificationEmailScheduledAt,
-    ),
-    verificationWindowOpenedAt: toIsoDate(record.VerificationWindowOpenedAt),
-    verificationWindowClosedAt: toIsoDate(record.VerificationWindowClosedAt),
-    canCancel: Boolean(record.CanCancel),
-    bookingVersion: record.CanCancel ? encodeBookingVersion(record.BookingVersion) : undefined,
-  };
+    actualStartTime: record.ActualStartTime,
+    actualEndTime: record.ActualEndTime,
+    verifiedAt: record.VerifiedAt,
+    verificationEmailStatus: record.VerificationEmailStatus,
+    createdAt: record.CreatedAt,
+    verificationEmailScheduledAt: record.VerificationEmailScheduledAt,
+    verificationWindowOpenedAt: record.VerificationWindowOpenedAt,
+    verificationWindowClosedAt: record.VerificationWindowClosedAt,
+    bookingVersion: encodeBookingVersion(record.BookingVersion),
+  }, { owner: record.IsOwner === true, admin });
 }
 
 async function listSqlRooms() {
@@ -640,12 +638,13 @@ async function listSqlRooms() {
   return [...rooms.values()];
 }
 
-async function listSqlBookings(from, end, requesterUid) {
+async function listSqlBookings(from, end, requesterUid, { admin = false } = {}) {
   const connection = await pool.connect();
-  const query = `SELECT Id, RoomId, Title, Organizer, Department, EmployeeId, DeskNumber, Email, EmailDisplayName, EmailJobTitle, EmailDepartment, CreatedByUid, CreatedAt, StartTime, EndTime, Status, ActualStartTime, ActualEndTime, VerifiedAt,
+  const query = `SELECT Id, RoomId, Title, Organizer, Department, EmployeeId, DeskNumber, Email, EmailDisplayName, EmailJobTitle, EmailDepartment, CreatedAt, StartTime, EndTime, Status, ActualStartTime, ActualEndTime, VerifiedAt,
       VerificationEmailStatus, VerificationEmailScheduledAt,
       VerificationWindowOpenedAt, VerificationWindowClosedAt, BookingVersion,
-      CASE WHEN CreatedByUid = @requesterUid THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END AS CanCancel
+      CONVERT(bit, CASE WHEN CreatedByUid COLLATE Latin1_General_100_BIN2 = @requesterUid
+        AND DATALENGTH(CreatedByUid) = DATALENGTH(@requesterUid) THEN 1 ELSE 0 END) AS IsOwner
     FROM dbo.Bookings AS b
     WHERE ${bookingIsNotDeleted("b.Id")}
       AND (@from IS NULL OR EndTime >= @from)
@@ -657,7 +656,7 @@ async function listSqlBookings(from, end, requesterUid) {
     .input("end", sql.DateTime2, end)
     .input("requesterUid", sql.NVarChar(128), requesterUid)
     .query(query);
-  const activeBookings = result.recordset.map(sqlBookingAvailabilityForClient);
+  const activeBookings = result.recordset.map(record => sqlBookingAvailabilityForClient(record, admin));
   const historyResult = await connection
     .request()
     .query(`SELECT Id, Payload FROM dbo.MissedCheckInHistory WHERE ArchiveReason <> N'${ADMIN_DELETION_REASON}' ORDER BY ArchivedAt DESC;`);
@@ -669,16 +668,17 @@ async function listSqlBookings(from, end, requesterUid) {
       if (!startTime || !endTime) return [];
       if (from && endTime < from) return [];
       if (end && startTime > end) return [];
-      return [{
+      const text = value => typeof value === "string" ? value : "";
+      return [projectBooking({
         id: record.Id,
-        roomId: payload.roomId || "",
-        title: payload.title || "",
-        organizer: payload.organizer || "",
-        department: payload.department || "",
-        startTime: startTime.toISOString(),
-        endTime: endTime.toISOString(),
+        roomId: text(payload.roomId),
+        title: text(payload.title),
+        organizer: text(payload.organizer),
+        department: text(payload.department),
+        startTime,
+        endTime,
         status: "MISSED_CHECK_IN",
-      }];
+      })];
     } catch {
       return [];
     }
@@ -713,11 +713,7 @@ async function listSqlLeaderboard(now = new Date()) {
     };
 
   const leaderRanks = new Map(rankedRows.map((row) => [row.emailKey, row.rank]));
-  const rankRequest = connection
-    .request()
-    .input("periodStart", sql.DateTime2, start)
-    .input("periodEnd", sql.DateTime2, end)
-    .input("now", sql.DateTime2, now);
+  const rankRequest = connection.request();
   const emailParameters = rankedRows.map((row, index) => {
     const name = `leaderEmail${index}`;
     rankRequest.input(name, sql.NVarChar(254), row.emailKey);
@@ -731,12 +727,8 @@ async function listSqlLeaderboard(now = new Date()) {
         THEN N'employee:' + LOWER(LTRIM(RTRIM(EmployeeId)))
         ELSE N'booking:' + CONVERT(nvarchar(128), Id)
       END AS EmailKey
-    FROM dbo.Bookings
-    WHERE Status = N'VERIFIED'
-      AND ActualStartTime IS NOT NULL
-      AND StartTime >= @periodStart
-      AND EndTime < @periodEnd
-      AND EndTime <= @now
+    FROM dbo.Bookings AS b
+    WHERE ${bookingIsNotDeleted("b.Id")}
       AND CASE WHEN NULLIF(LTRIM(RTRIM(Email)), N'') IS NOT NULL
         THEN N'email:' + LOWER(LTRIM(RTRIM(Email)))
       WHEN NULLIF(LTRIM(RTRIM(EmployeeId)), N'') IS NOT NULL
@@ -2309,6 +2301,15 @@ async function listMascotAssignments() {
     .sort((left, right) => left.email.localeCompare(right.email));
 }
 
+async function listPublicBookingMascots() {
+  const assignments = await listMascotAssignments();
+  if (!assignments.length) return [];
+  const connection = await pool.connect();
+  const { recordset } = await connection.request().query(`SELECT Id, Email FROM dbo.Bookings AS b
+    WHERE Email <> N'' AND ${bookingIsNotDeleted("b.Id")};`);
+  return matchBookingMascots(recordset, assignments);
+}
+
 async function listAdminMascotAssignments() {
   const connection = await pool.connect();
   const result = await connection.request().query(
@@ -2602,7 +2603,7 @@ async function runAdminTool(session, input) {
       throw new ApiError(403, "admin-role-required", "Only administrators and approvers can manage bookings.");
     const operation = tool.split("_")[0];
     const record = await mutateSqlAdminBooking(operation, payload);
-    return { booking: sqlBookingAvailabilityForClient(record) };
+    return { booking: sqlBookingAvailabilityForClient(record, true) };
   }
   if (tool === "send_test_email") {
     requireSuperAdmin();
@@ -2848,6 +2849,13 @@ const requestHandler = async (request, response) => {
         data: await listAdminSessions(await requireAdminSession(request)),
       });
     }
+    if (request.method === "GET" && url.pathname === "/api/admin/bookings") {
+      await requireAdminSession(request);
+      response.setHeader("cache-control", "no-store");
+      return json(response, 200, {
+        success: true, data: { bookings: await listSqlBookings(null, null, null, { admin: true }) },
+      });
+    }
     if (request.method === "POST" && url.pathname === "/api/admin/tools")
       return json(response, 200, {
         success: true,
@@ -2929,6 +2937,7 @@ const requestHandler = async (request, response) => {
     }
     if (request.method === "GET" && url.pathname === "/api/bookings") {
       const user = await requireFirebaseUser(request);
+      response.setHeader("cache-control", "no-store");
       const from = parseDateFilter(url.searchParams.get("from"), "from");
       const end = parseDateFilter(url.searchParams.get("end"), "end");
       if (from && end && end < from)
@@ -2959,7 +2968,7 @@ const requestHandler = async (request, response) => {
       await requireFirebaseUser(request);
       return json(response, 200, {
         success: true,
-        data: { assignments: await listMascotAssignments() },
+        data: { assignments: await listPublicBookingMascots() },
       });
     }
     if (
@@ -2990,6 +2999,7 @@ const requestHandler = async (request, response) => {
     }
     if (request.method === "POST" && url.pathname === "/api/bookings/batch") {
       const user = await requireFirebaseUser(request);
+      response.setHeader("cache-control", "no-store");
       return json(response, 201, {
         success: true,
         data: await createSqlBookingBatch(await body(request), user.uid),
@@ -2997,6 +3007,7 @@ const requestHandler = async (request, response) => {
     }
     if (request.method === "POST" && url.pathname === "/api/bookings") {
       const user = await requireFirebaseUser(request);
+      response.setHeader("cache-control", "no-store");
       return json(response, 201, {
         success: true,
         data: await createSqlBooking(await body(request), user.uid),

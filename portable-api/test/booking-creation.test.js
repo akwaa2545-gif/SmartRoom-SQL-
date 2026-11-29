@@ -61,7 +61,7 @@ function fixture({ conflictAt, queueFailureAt, now = new Date(`${day}T07:00:00+0
             if (command.includes("FROM dbo.Bookings") && command.includes("SELECT StartTime, EndTime"))
               return { recordset: occupied };
             if (command.includes("AS ServerTime")) return { recordset: [{ ServerTime: now }] };
-            if (command.includes("FROM dbo.Bookings")) {
+            if (command.includes("FROM dbo.Bookings") && !command.includes("INSERT INTO dbo.Bookings")) {
               assert.doesNotMatch(command, /DATEADD\(minute, 15/);
               events.push("check");
               const conflict = transaction.bookings.length === conflictAt;
@@ -70,7 +70,7 @@ function fixture({ conflictAt, queueFailureAt, now = new Date(`${day}T07:00:00+0
             if (command.includes("INSERT INTO dbo.Bookings")) {
               events.push(`booking:${fields.id}`);
               transaction.bookings.push(fields);
-              if (!command.includes("OUTPUT inserted.")) return {};
+              assert.match(command, /BookingVersion AS bookingVersion/);
               return { recordset: [{
                 id: fields.id,
                 roomId: fields.roomId,
@@ -86,7 +86,7 @@ function fixture({ conflictAt, queueFailureAt, now = new Date(`${day}T07:00:00+0
                 startTime: fields.startTime,
                 endTime: fields.endTime,
                 createdAt: new Date("2026-01-01T00:00:00Z"),
-                bookingVersion: "0000000000000001",
+                bookingVersion: Buffer.from("0000000000000001", "hex"),
                 status: "CONFIRMED",
                 verificationEmailStatus: fields.emailStatus ?? "queued",
                 verificationEmailScheduledAt: fields.scheduledAt,
@@ -248,7 +248,7 @@ test("returns each range's saved employee details immediately for a batch", asyn
     bookings: [{ ...first, ...employeeDetails }, { ...second, ...otherDetails }],
   }, "user-1");
   assertEmployeeDetails(bookings[0], employeeDetails);
-  assertEmployeeDetails(bookings[1], otherDetails);
+  assertEmployeeDetails(bookings[1], { ...otherDetails, emailDepartment: undefined });
 });
 
 test("Book Now uses the SQL clock and can span adjacent hour fragments", async () => {

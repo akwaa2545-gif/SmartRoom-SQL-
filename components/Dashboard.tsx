@@ -103,6 +103,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   const t = TRANSLATIONS[language];
   const isPortable = isPortableMailApiEnabled();
   const getAssignedMascot = (booking: Booking) => {
+    if (isPortable) return Object.hasOwn(mascotAssignments, booking.id) ? mascotAssignments[booking.id] : undefined;
     const email = normalizeMascotEmail(booking.email);
     return email ? mascotAssignments[email] : undefined;
   };
@@ -269,6 +270,7 @@ const Dashboard: React.FC<DashboardProps> = ({
 
   const getBookingLeaderboardRank = (booking?: Booking | null): number | undefined => {
     if (!booking) return undefined;
+    if (isPortable) return leaderboardRanks.get(booking.id);
     if (leaderboardRanks.has(booking.id)) {
       return leaderboardRanks.get(booking.id);
     }
@@ -867,7 +869,7 @@ const Dashboard: React.FC<DashboardProps> = ({
     .map(({ startHour, endHour }) => formatSelectedRange(startHour, endHour)).join(', ');
 
   const canCheckIn = (b: Booking) => {
-    if (b.actualStartTime) return false;
+    if (b.hasCheckedIn || b.actualStartTime) return false;
     if (b.status !== BookingStatus.CONFIRMED) return false;
     const nowTime = new Date();
     const isToday = b.startTime.toDateString() === nowTime.toDateString();
@@ -880,7 +882,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   };
 
   const canCheckOut = (b: Booking) => {
-    return !!b.actualStartTime && !b.actualEndTime;
+    return (b.hasCheckedIn || !!b.actualStartTime) && !b.actualEndTime;
   };
 
   const handleCheckIn = async (bookingId: string) => {
