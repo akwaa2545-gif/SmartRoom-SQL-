@@ -1,22 +1,24 @@
 const { CONFIRMATION, REMINDER, bookingNotificationEventId } = require("./teams-booking-notifications");
 
 function createLocalBookingNotificationQueue({ sql, pool, send }) {
-  async function finish(eventId, state, transaction) {
+  async function finish(eventId, state, transaction, recipientEmail = null) {
     const connection = transaction ?? await pool.connect();
     const { recordset } = await connection.request()
       .input("eventId", sql.NVarChar(90), eventId)
       .input("state", sql.NVarChar(16), state)
-      .query(`UPDATE dbo.BookingNotificationEvents SET Status = @state, CompletedAt = SYSUTCDATETIME()
+      .input("recipientEmail", sql.NVarChar(254), recipientEmail)
+      .query(`UPDATE dbo.BookingNotificationEvents SET Status = @state, CompletedAt = SYSUTCDATETIME(),
+        RecipientEmail = @recipientEmail
         OUTPUT inserted.CompletedAt
         WHERE EventId = @eventId AND Status = N'processing';`);
     return recordset[0]?.CompletedAt;
   }
 
-  async function completeReminder(eventId, recordOutcome, error) {
+  async function completeReminder(eventId, recordOutcome, recipientEmail, error) {
     const transaction = new sql.Transaction(await pool.connect());
     await transaction.begin(sql.ISOLATION_LEVEL.READ_COMMITTED);
     try {
-      const completedAt = await finish(eventId, error ? "uncertain" : "accepted", transaction);
+      const completedAt = await finish(eventId, error ? "uncertain" : "accepted", transaction, recipientEmail);
       if (!completedAt) throw new Error("The local reminder claim expired before recording delivery.");
       await recordOutcome(transaction, error, completedAt);
       await transaction.commit();
@@ -36,7 +38,7 @@ function createLocalBookingNotificationQueue({ sql, pool, send }) {
       await finish(eventId, "uncertain");
       throw cause;
     }
-    await finish(eventId, "accepted");
+    await finish(eventId, "accepted", null, booking.email);
   }
 
   return {
@@ -91,10 +93,10 @@ function createLocalBookingNotificationQueue({ sql, pool, send }) {
       try {
         await send(REMINDER, booking, event.Language);
       } catch (cause) {
-        await completeReminder(eventId, recordOutcome, cause);
+        await completeReminder(eventId, recordOutcome, booking.email, cause);
         throw cause;
       }
-      return { replayed: false, completedAt: await completeReminder(eventId, recordOutcome) };
+      return { replayed: false, completedAt: await completeReminder(eventId, recordOutcome, booking.email) };
     },
   };
 }

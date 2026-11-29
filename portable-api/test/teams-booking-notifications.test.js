@@ -6,6 +6,7 @@ const { createLocalBookingNotificationQueue } = require("../src/local-booking-no
 
 const booking = {
   id: "synthetic-123", title: "Engineering <review>", roomName: "Meeting 1", roomType: "Meeting",
+  email: "fixture@example.test",
   capacity: 8, startTime: "2026-11-29T03:12:30.500Z", endTime: "2026-11-29T03:35:00Z",
 };
 
@@ -49,6 +50,7 @@ function reminderFixture(send, initialEvent = {}) {
   let claimCount = 0;
   let transactionCount = 0;
   const audit = [];
+  let recipientEmail;
   const pool = { async connect() { return this; }, request() {
     const inputs = {};
     return {
@@ -63,6 +65,7 @@ function reminderFixture(send, initialEvent = {}) {
         if (status !== "processing") return { recordset: [] };
         status = inputs.state;
         completedAt = new Date();
+        recipientEmail = inputs.recipientEmail;
         return { recordset: [{ CompletedAt: completedAt }] };
       },
     };
@@ -70,13 +73,14 @@ function reminderFixture(send, initialEvent = {}) {
   const service = createLocalBookingNotificationQueue({
     sql: { NVarChar: Number, ISOLATION_LEVEL: { READ_COMMITTED: "read-committed" }, Transaction: class {
       request() { return pool.request(); }
-      async begin() { this.previous = { status, completedAt }; }
+      async begin() { this.previous = { status, completedAt, recipientEmail }; }
       async commit() { audit.push(...(this.audit ?? [])); transactionCount += 1; }
-      async rollback() { ({ status, completedAt } = this.previous); }
+      async rollback() { ({ status, completedAt, recipientEmail } = this.previous); }
     } },
     send, pool,
   });
   return { ...service, claimCount: () => claimCount, status: () => status, audit, transactionCount: () => transactionCount,
+    recipientEmail: () => recipientEmail,
     recordOutcome(transaction, error, time) {
       transaction.audit = [{ status: error ? "failed" : "successful", message: error?.message, time }];
     },
@@ -91,6 +95,7 @@ test("an accepted reminder is never sent a second time", async () => {
   assert.equal(fixture.claimCount(), 1);
   assert.deepEqual(calls, [[REMINDER, booking, "ja-JP"]]);
   assert.equal(fixture.status(), "accepted");
+  assert.equal(fixture.recipientEmail(), booking.email);
   assert.deepEqual(sent, { replayed: false, completedAt: fixture.audit[0]?.time });
   assert.deepEqual(replay, { replayed: true, completedAt: sent.completedAt });
   assert.deepEqual(fixture.audit.map(entry => entry.status), ["successful"]);

@@ -11,7 +11,7 @@ function requireCreator(owner, uid) {
 }
 
 function createSqlBookingManagementService({ sql, pool, lockBooking }) {
-  return async function manageBooking(input, requesterUid) {
+  return async function manageBooking(input, requesterUid, { authorizeBooking, rejectReplay = false } = {}) {
     const bookingId = assertBookingId(input?.bookingId);
     const { action, bookingVersion, requestId: suppliedRequestId } = input;
     if (action !== "cancel" && action !== "end-early")
@@ -36,6 +36,8 @@ function createSqlBookingManagementService({ sql, pool, lockBooking }) {
         requireCreator(prior.ActorUid, requesterUid);
         if (prior.Action !== action || prior.ExpectedVersion !== bookingVersion)
           throw new ApiError(409, "booking-request-reused", "This request ID has already been used for another action.");
+        if (rejectReplay)
+          throw new ApiError(409, "booking-action-already-submitted", "This action has already been submitted.");
         await transaction.commit();
         return JSON.parse(prior.ResultJson);
       }
@@ -46,7 +48,8 @@ function createSqlBookingManagementService({ sql, pool, lockBooking }) {
         WHERE b.Id = @bookingId AND ${bookingIsNotDeleted("b.Id")};`);
       const booking = lookup.recordset[0];
       if (!booking) throw new ApiError(404, "booking-not-found", "Booking was not found.");
-      requireCreator(booking.CreatedByUid, requesterUid);
+      if (authorizeBooking) await authorizeBooking(transaction, booking);
+      else requireCreator(booking.CreatedByUid, requesterUid);
       if (encodeBookingVersion(booking.BookingVersion) !== bookingVersion)
         throw new ApiError(409, "stale-booking-version", "This booking changed. Refresh and confirm the action again.");
 

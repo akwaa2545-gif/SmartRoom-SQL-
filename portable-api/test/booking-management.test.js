@@ -111,3 +111,25 @@ test("never changes an unavailable booking when a confirmation crosses the start
   assert.equal(atStart.state().actions.length, 0);
   assert.equal(atEnd.state().actions.length, 0);
 });
+
+test("uses transaction-scoped authorization for trusted callbacks and rejects duplicate submissions", async () => {
+  const { manage, state } = fixture({ now: new Date("2026-01-01T09:00:00Z") });
+  const request = { ...input, action: "cancel" };
+  const actor = "teams-local:synthetic-responder";
+  const denied = async () => { throw new Error("organizer mismatch"); };
+  await assert.rejects(manage(request, actor, { authorizeBooking: denied, rejectReplay: true }), /organizer mismatch/);
+  assert.equal(state().booking.Status, "CONFIRMED");
+  assert.equal(state().reminder, "queued");
+  const options = {
+    rejectReplay: true,
+    async authorizeBooking(transaction, booking) {
+      assert.equal(booking.CreatedByUid, "owner");
+      assert.deepEqual(transaction.next.actions, []);
+    },
+  };
+  assert.equal((await manage(request, actor, options)).status, "REJECTED");
+  await assert.rejects(manage(request, actor, options), { code: "booking-action-already-submitted" });
+  assert.equal(state().reminder, "cancelled");
+  assert.equal(state().actions.length, 1);
+  assert.equal(state().actions[0].ActorUid, actor);
+});

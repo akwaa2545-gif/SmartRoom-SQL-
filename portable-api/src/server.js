@@ -14,6 +14,7 @@ const { bookingMinimums } = require("./booking-availability");
 const { createSqlBookingManagementService, encodeBookingVersion } = require("./booking-management");
 const { createNotificationQueueClaims } = require("./notification-queue");
 const { createLocalBookingNotificationQueue } = require("./local-booking-notification-queue");
+const { createLocalTeamsCallbackFromEnvironment } = require("./local-teams-callback");
 const { buildTeamsBookingNotification, sendLocalTeamsPreview } = require("./teams-booking-notifications");
 const { createSqlAdminBookingService } = require("./admin-booking");
 const { archiveExpiredSqlBooking } = require("./booking-archive");
@@ -72,6 +73,9 @@ const {
   prepareLocalNotifications: localMode,
 });
 const manageSqlBooking = createSqlBookingManagementService({ sql, pool, lockBooking: acquireBookingTransactionLock });
+const localTeamsCallback = localMode ? createLocalTeamsCallbackFromEnvironment({
+  sql, pool, domain: config.yageoDomain, manage: manageSqlBooking, secret: process.env.SMARTROOM_LOCAL_TEAMS_SECRET,
+}) : null;
 const { claimDueVerificationEmails, claimBookingManagementNotification } = createNotificationQueueClaims({ sql, pool });
 const localBookingNotifications = localMode
   ? createLocalBookingNotificationQueue({ sql, pool, send: sendBookingNotificationPreview })
@@ -2928,6 +2932,11 @@ const requestHandler = async (request, response) => {
     const url = new URL(request.url, "http://local");
     if (request.method === "GET" && url.pathname === "/health")
       return json(response, 200, createHealthResponse());
+    if (request.method === "POST" && url.pathname === "/api/local/teams/cancellation") {
+      if (!localTeamsCallback || request.socket.remoteAddress !== "127.0.0.1" || request.headers.origin)
+        throw new ApiError(404, "not-found", "Endpoint was not found.");
+      return json(response, 200, { success: true, data: await localTeamsCallback(await body(request)) });
+    }
     if (request.method === "POST" && url.pathname === "/api/admin/session")
       return json(response, 200, {
         success: true,
