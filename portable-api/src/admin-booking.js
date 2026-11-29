@@ -1,4 +1,5 @@
 const { lockBookingRoom, assertBookingSlotAvailable } = require("./booking-creation");
+const { roomSchedule, assertBookingRoomSchedule } = require("./booking-availability");
 const { bookingIsNotDeleted } = require("./booking-deletion");
 const {
   ApiError, assertBookingId, assertYageoEmail, currentBangkokDayStart,
@@ -88,11 +89,14 @@ function createSqlAdminBookingService({ sql, pool, yageoDomain, lockBooking }) {
           record.ActualStartTime || record.StartTime.getTime() <= now || slot.startTime.getTime() <= now)) {
         throw new ApiError(409, "invalid-booking-transition", "Only upcoming pending or confirmed bookings can be rescheduled.");
       }
-      if (operation === "approve" && slot.endTime.getTime() <= now)
+      if (operation === "approve" && (record.ActualEndTime || slot.endTime.getTime() <= now))
         throw new ApiError(409, "invalid-booking-transition", "An ended booking cannot be approved.");
 
       if (scheduleChanged || operation === "approve") {
-        validateSlot(slot, rooms.get(slot.roomId));
+        const room = rooms.get(slot.roomId);
+        if (operation === "approve")
+          assertBookingRoomSchedule(slot, roomSchedule(room, currentBangkokDayStart(slot.startTime)));
+        else validateSlot(slot, room);
         await assertBookingSlotAvailable(sql, transaction, slot, bookingId);
       }
 

@@ -48,6 +48,13 @@ function roomSchedule(room, dayStart) {
   return { open, close, closure: closure && closure.start < closure.end ? closure : null };
 }
 
+function assertBookingRoomSchedule({ startTime, endTime }, { open, close, closure }) {
+  if (+startTime < open || +endTime > close)
+    throw new ApiError(400, "outside-booking-hours", "Choose times between 07:00 and 19:00 Bangkok time.");
+  if (closure && +startTime < closure.end && +endTime > closure.start)
+    throw new ApiError(409, "booking-room-closed", "The room is closed during the selected time.");
+}
+
 function freeBookingIntervals(schedule, occupied, now) {
   const blocks = occupied.map(row => ({ start: +row.StartTime, end: +row.EndTime }));
   if (schedule.closure) blocks.push(schedule.closure);
@@ -71,5 +78,5 @@ async function readBookingClock(transaction) {
   return result.recordset[0].ServerTime;
 }
 
-module.exports = { bookingMinimums, parseBangkokBookingDate, roomSchedule, freeBookingIntervals,
+module.exports = { bookingMinimums, parseBangkokBookingDate, roomSchedule, assertBookingRoomSchedule, freeBookingIntervals,
   readBookingClock, BLOCKING_BOOKING_STATUSES, MINUTE_MS };

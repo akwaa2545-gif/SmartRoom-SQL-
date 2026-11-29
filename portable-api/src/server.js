@@ -17,6 +17,7 @@ const { createLocalBookingNotificationQueue } = require("./local-booking-notific
 const { createLocalTeamsCallbackFromEnvironment } = require("./local-teams-callback");
 const { buildTeamsBookingNotification, sendLocalTeamsPreview } = require("./teams-booking-notifications");
 const { createSqlAdminBookingService } = require("./admin-booking");
+const { createSqlAdminBookingStatusService } = require("./admin-booking-status");
 const { archiveExpiredSqlBooking } = require("./booking-archive");
 const { ADMIN_DELETION_REASON, bookingIsNotDeleted, deleteSqlBooking } = require("./booking-deletion");
 const { isVerificationToken, verifyBookingCredential, verifySqlBookingToken } = require("./booking-verification");
@@ -82,6 +83,9 @@ const localBookingNotifications = localMode
   : null;
 const mutateSqlAdminBooking = createSqlAdminBookingService({
   sql, pool, yageoDomain: config.yageoDomain, lockBooking: acquireBookingTransactionLock,
+});
+const updateBookingVerificationStatus = createSqlAdminBookingStatusService({
+  sql, pool, lockBooking: acquireBookingTransactionLock,
 });
 const requestTimes = new Map();
 const adminLoginTimes = new Map();
@@ -1939,51 +1943,6 @@ async function forceSendBookingEmail(bookingId, username) {
   await cancelQueuedVerificationEmail(id);
   await deliverSqlBookingEmail(id, bookingForDelivery);
   return { bookingId: id, status: "sent", forced: true };
-}
-
-async function updateBookingVerificationStatus(input) {
-  const status =
-    typeof input.targetStatus === "string" ? input.targetStatus : "";
-  if (!["CONFIRMED", "VERIFIED", "NO_SHOW"].includes(status))
-    throw new ApiError(400, "invalid-status", "Target status is invalid.");
-  const allBookings = input.allBookings === true;
-  const bookingIds = Array.isArray(input.bookingIds)
-    ? [...new Set(input.bookingIds.map(assertBookingId))]
-    : [];
-  if (!allBookings && bookingIds.length === 0)
-    throw new ApiError(400, "booking-required", "Select at least one booking.");
-  const connection = await pool.connect();
-  const idParameters = bookingIds.map((_, index) => `@id${index}`);
-  const addIdParameters = (request) =>
-    bookingIds.reduce(
-      (next, id, index) => next.input(`id${index}`, sql.NVarChar(128), id),
-      request,
-    );
-  const eligibleForNoShow = status === "NO_SHOW" ? ` AND NOT EXISTS (
-    SELECT 1 FROM dbo.BookingManagementActions AS a WHERE a.BookingId = b.Id AND a.Action = N'end-early'
-  )` : "";
-  const where = ` WHERE ${bookingIsNotDeleted("b.Id")}${eligibleForNoShow}${allBookings ? "" : ` AND b.Id IN (${idParameters.join(", ")})`}`;
-  const existing = allBookings
-    ? null
-    : await addIdParameters(connection.request()).query(
-        `SELECT Id FROM dbo.Bookings AS b${where};`,
-      );
-  const existingIds = new Set(
-    (existing?.recordset || []).map((record) => record.Id),
-  );
-  const missingIds = allBookings
-    ? []
-    : bookingIds.filter((id) => !existingIds.has(id));
-  const update =
-    status === "VERIFIED"
-      ? `Status = N'VERIFIED', VerifiedAt = SYSUTCDATETIME(), ActualStartTime = SYSUTCDATETIME(), VerificationTokenHash = NULL, VerificationTokenCreatedAt = NULL, VerificationTokenExpiresAt = NULL, UpdatedAt = SYSUTCDATETIME()`
-      : status === "NO_SHOW"
-        ? `Status = N'NO_SHOW', VerifiedAt = NULL, ActualStartTime = NULL, VerificationTokenHash = NULL, VerificationTokenCreatedAt = NULL, VerificationTokenExpiresAt = NULL, UpdatedAt = SYSUTCDATETIME()`
-        : `Status = N'CONFIRMED', VerifiedAt = NULL, ActualStartTime = NULL, UpdatedAt = SYSUTCDATETIME()`;
-  const result = await addIdParameters(connection.request()).query(
-    `UPDATE b SET ${update} FROM dbo.Bookings AS b${where}; SELECT @@ROWCOUNT AS UpdatedCount;`,
-  );
-  return { updatedCount: result.recordset[0]?.UpdatedCount || 0, missingIds };
 }
 
 function assertSafeId(value, name, maxLength = 128) {

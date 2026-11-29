@@ -9,7 +9,7 @@ const {
   parseBookingTime,
   requiredText,
 } = require("./core");
-const { bookingMinimums, parseBangkokBookingDate, roomSchedule, freeBookingIntervals,
+const { bookingMinimums, parseBangkokBookingDate, roomSchedule, assertBookingRoomSchedule, freeBookingIntervals,
   readBookingClock, BLOCKING_BOOKING_STATUSES, MINUTE_MS } = require("./booking-availability");
 const { CONFIRMATION, bookingNotificationEventId, notificationLanguage } = require("./teams-booking-notifications");
 
@@ -95,11 +95,7 @@ function resolveBooking(booking, schedule, now, minimums) {
   }
   const startTime = isBookNow ? now : booking.startTime;
   const { endTime } = booking;
-  if (+startTime < schedule.open || +endTime > schedule.close)
-    throw new ApiError(400, "outside-booking-hours", "Choose times between 07:00 and 19:00 Bangkok time.");
-  const closure = schedule.closure;
-  if (closure && +startTime < closure.end && +endTime > closure.start)
-    throw new ApiError(409, "booking-room-closed", "The room is closed during the selected time.");
+  assertBookingRoomSchedule({ startTime, endTime }, schedule);
   const minimum = isBookNow ? minimums.bookNowMinutes : minimums.advanceMinutes;
   if (+endTime - +startTime < minimum * MINUTE_MS)
     throw new ApiError(422, "insufficient-booking-duration", `This reservation requires at least ${minimum} minutes.`);

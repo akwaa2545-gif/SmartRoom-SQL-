@@ -6,11 +6,11 @@ const date = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
 const start = new Date(`${date}T09:00:00+07:00`);
 const end = new Date(`${date}T10:00:00+07:00`);
 
-function fixture({ status = "PENDING", conflict = false, queueFails = false } = {}) {
+function fixture({ status = "PENDING", conflict = false, queueFails = false, startTime = start } = {}) {
   const events = [];
   const record = {
     Id: "booking-1", RoomId: "room-1", Title: "Original", Organizer: "Owner",
-    Email: "owner@example.test", StartTime: start, EndTime: end, Status: status,
+    Email: "owner@example.test", StartTime: startTime, EndTime: end, Status: status,
   };
   function request() {
     const fields = {};
@@ -65,6 +65,15 @@ test("approval checks conflicts and commits status and reminder together", async
   const { mutate, events } = fixture();
   assert.equal((await mutate("approve")).Status, "CONFIRMED");
   assert.deepEqual(events.slice(-3), ["write", "queue", "commit"]);
+});
+
+test("approval accepts exact partial intervals and reports an overlap as a conflict", async () => {
+  const startTime = new Date(+start + 30 * 60_000);
+  assert.equal((await fixture({ startTime }).mutate("approve")).Status, "CONFIRMED");
+  const { mutate, events } = fixture({ startTime, conflict: true });
+  await assert.rejects(mutate("approve"), { status: 409, code: "booking-conflict" });
+  assert.equal(events.at(-1), "rollback");
+  assert.ok(!events.includes("queue"));
 });
 
 test("rejection releases a pending reservation and cancels its reminder", async () => {
