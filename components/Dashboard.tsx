@@ -162,6 +162,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   const [timelineSelection, setTimelineSelection] = useState<TimelineSelection | null>(null);
   const [lastTimelinePanelDetails, setLastTimelinePanelDetails] = useState<{
     roomName: string;
+    roomImageUrl?: string;
     selection: TimelineSelection;
   } | null>(null);
   const [bookingError, setBookingError] = useState<string | null>(null);
@@ -739,19 +740,20 @@ const Dashboard: React.FC<DashboardProps> = ({
   const bookingRoom = timelineRoom ?? selectedRoom;
   const bookingHours = timelineRoom ? timelineHours : selectedHours;
   const timelineRoomName = timelineRoom?.name;
+  const timelineRoomImageUrl = timelineRoom?.imageUrl;
   useEffect(() => {
     if (timelineRoomName !== undefined && timelineSelection) {
-      setLastTimelinePanelDetails({ roomName: timelineRoomName, selection: timelineSelection });
+      setLastTimelinePanelDetails({ roomName: timelineRoomName, roomImageUrl: timelineRoomImageUrl, selection: timelineSelection });
     }
-  }, [timelineRoomName, timelineSelection]);
+  }, [timelineRoomName, timelineRoomImageUrl, timelineSelection]);
 
   const timelinePanelDetails = timelineRoom && timelineSelection
-    ? { roomName: timelineRoom.name, selection: timelineSelection }
+    ? { roomName: timelineRoom.name, roomImageUrl: timelineRoom.imageUrl, selection: timelineSelection }
     : lastTimelinePanelDetails;
   const dragPreview = timelineDrag.preview;
   const dragPreviewRoom = dragPreview && rooms.find(room => room.id === dragPreview.roomId);
   const displayedTimelinePanelDetails = timelineRoom && dragPreview && dragPreviewRoom
-    ? { roomName: dragPreviewRoom.name, selection: { ...dragPreview, date: dateStr,
+    ? { roomName: dragPreviewRoom.name, roomImageUrl: dragPreviewRoom.imageUrl, selection: { ...dragPreview, date: dateStr,
       fragments: isPortable ? resolveFragments(dragPreview.roomId, dragPreview.hours) : undefined } }
     : timelinePanelDetails;
   const displaySelection = displayedTimelinePanelDetails?.selection;
@@ -1246,7 +1248,9 @@ const Dashboard: React.FC<DashboardProps> = ({
       id={isTimelineBooking ? 'timeline-booking-form' : undefined}
       onSubmit={handleInlineSubmit}
       noValidate
-      className={isTimelineBooking ? 'flex flex-col gap-3 px-4 py-3' : 'flex flex-col space-y-4 p-6'}
+      className={isTimelineBooking
+        ? `flex flex-col px-4 ${isPortable ? 'gap-2.5 py-2.5' : 'gap-3 py-3'}`
+        : 'flex flex-col space-y-4 p-6'}
     >
       {/* Selected Time Info */}
       {!isTimelineBooking && (
@@ -1480,7 +1484,9 @@ const Dashboard: React.FC<DashboardProps> = ({
               if (!checked) clearBookingInfo();
               setRememberBookingInfo(checked);
             }}
-            className="h-4 w-4 shrink-0 accent-brand-500 focus-visible:outline-brand-500"
+            className={`h-4 w-4 shrink-0 ${isPortable && isTimelineBooking
+              ? 'accent-brand-600 focus-visible:outline-brand-600'
+              : 'accent-brand-500 focus-visible:outline-brand-500'}`}
           />
           {t.rememberBookingInfo}
         </label>
@@ -1860,12 +1866,14 @@ const Dashboard: React.FC<DashboardProps> = ({
                           <tr data-room-id={room.id} aria-current={isFocusedRoom || undefined} className={isFocusedRoom ? 'bg-brand-50' : 'hover:bg-corporate-canvas'}>
                             {/* Room details cell */}
                             <td className={`sticky left-0 z-10 border-r border-corporate-line shadow-sm ${isFocusedRoom ? 'bg-brand-50' : 'bg-white'}`}>
-                              <div className="timeline-room-photo absolute inset-0.5 overflow-hidden rounded-lg bg-gradient-to-r from-brand-500 to-brand-600">
+                              <div className={`timeline-room-photo absolute inset-0.5 overflow-hidden rounded-lg bg-gradient-to-r ${isPortable
+                                ? 'from-brand-600 to-brand-700'
+                                : 'from-brand-500 to-brand-600'}`}>
                                 {room.imageUrl && (
                                   <img src={room.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
                                 )}
                                 <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/30 to-transparent" />
-                                {isFocusedRoom && <div aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-lg ring-2 ring-inset ring-brand-500" />}
+                                {isFocusedRoom && <div aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-lg ring-2 ring-inset ${isPortable ? 'ring-brand-600' : 'ring-brand-500'}`} />}
                                 <div className="absolute inset-x-2 bottom-2 text-white sm:inset-x-3 sm:bottom-3">
                                   <div className="truncate text-sm font-bold leading-tight" title={room.name}>{room.name}</div>
                                   <div className="mt-0.5 flex items-center gap-1 whitespace-nowrap text-[11px] font-medium text-white/90">
@@ -2011,13 +2019,22 @@ const Dashboard: React.FC<DashboardProps> = ({
               <div className="timeline-booking-dock" data-open={!!timelineRoom} inert={!timelineRoom} aria-hidden={!timelineRoom}>
                 <div className="timeline-booking-clip">
                   <aside aria-labelledby="timeline-booking-panel-title" className="timeline-booking-panel flex flex-col rounded-xl border border-corporate-line bg-white shadow-sm">
-                    <header className="flex shrink-0 items-center gap-2.5 rounded-t-[11px] bg-brand-500 px-4 py-2.5 text-corporate-ink">
+                    <header className={`flex shrink-0 items-center gap-2.5 rounded-t-[11px] px-4 py-2.5 ${isPortable
+                      ? 'bg-brand-600 text-white'
+                      : 'bg-brand-500 text-corporate-ink'}`}>
                       <Calendar className="h-5 w-5 shrink-0" aria-hidden="true" />
                       <h3 id="timeline-booking-panel-title" className="text-base font-bold">{t.bookingPanel}</h3>
                     </header>
                     <div className="timeline-booking-body min-h-0 flex-1">
                       {displayedTimelinePanelDetails && (
-                        <section aria-label={t.bookingSummary} className="timeline-booking-summary border-b border-corporate-line bg-corporate-canvas px-4 py-2.5">
+                        <section aria-label={t.bookingSummary} className={`timeline-booking-summary border-b border-corporate-line bg-corporate-canvas px-4 ${isPortable ? 'py-2' : 'py-2.5'}`}>
+                          {isPortable && displayedTimelinePanelDetails.roomImageUrl && (
+                            <img
+                              src={displayedTimelinePanelDetails.roomImageUrl}
+                              alt=""
+                              className="timeline-booking-room-photo mb-2 block h-16 w-full rounded-lg object-cover"
+                            />
+                          )}
                           <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 text-sm text-slate-900">
                             <div>
                               <dt className="text-[11px] font-semibold text-slate-600">{t.room}</dt>

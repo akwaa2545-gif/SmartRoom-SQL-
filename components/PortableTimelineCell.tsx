@@ -73,7 +73,7 @@ export default function PortableTimelineCell({
               style={{ width: percent(segment.end - segment.start) }} />
           ))}
           {selection.map(span => (
-            <span key={span.start} aria-hidden="true" className="pointer-events-none absolute inset-y-0 bg-brand-500"
+            <span key={span.start} aria-hidden="true" className="pointer-events-none absolute inset-y-0 bg-brand-600"
               style={{ left: percent(span.start - slot.start), width: percent(span.end - span.start) }} />
           ))}
         </div>
@@ -107,9 +107,9 @@ export default function PortableTimelineCell({
                     '--fragment-left': percent(fragment.start - slot.start),
                     '--fragment-width': percent(fragment.end - fragment.start),
                   } as React.CSSProperties}
-                  className={`min-h-7 min-w-8 basis-0 touch-manipulation select-none truncate rounded border px-1 text-center text-[10px] font-semibold focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-600 disabled:opacity-60 ${pressed
-                    ? 'border-brand-700 bg-brand-500 text-corporate-ink'
-                    : 'border-availability-border bg-availability-hover text-availability-ink hover:bg-availability-surface'}`}>
+                  className={`min-h-7 min-w-8 basis-0 touch-manipulation select-none truncate rounded border px-1 text-center text-[10px] font-semibold focus-visible:ring-2 focus-visible:ring-inset disabled:opacity-60 ${pressed
+                    ? 'border-brand-700 bg-brand-600 text-white focus-visible:ring-white'
+                    : 'border-availability-border bg-availability-hover text-availability-ink hover:bg-availability-surface focus-visible:ring-brand-600'}`}>
                   {pressed ? (
                     <span className="flex min-w-0 items-center justify-center gap-1">
                       <Check aria-hidden="true" className="h-3 w-3 shrink-0" />

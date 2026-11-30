@@ -180,9 +180,6 @@ body {
   .timeline-workspace-portable button[data-timeline-fragment][aria-pressed="false"]:hover:not(:disabled) {
     background-color: var(--timeline-mint-hover);
   }
-  .timeline-workspace-portable :is(button[data-timeline-fragment][aria-pressed="true"], .timeline-booking-panel header) {
-    background-image: linear-gradient(145deg, #ffffff33, transparent);
-  }
   .timeline-workspace-portable .timeline-booking-panel :is(.timeline-booking-summary, footer) {
     background-color: var(--timeline-light-surface);
     border-color: var(--timeline-light-line);
@@ -864,7 +861,7 @@ body {
   max-width: calc(100% - 1.25rem);
   padding: 0 0.25rem;
   color: theme('colors.corporate.muted');
-  font-size: 0.8125rem;
+  font-size: var(--timeline-field-label-size, 0.8125rem);
   font-weight: 600;
   line-height: 1rem;
   overflow-wrap: anywhere;
@@ -984,6 +981,13 @@ body {
   .timeline-booking-body {
     overflow-y: auto;
     overscroll-behavior-y: contain;
+  }
+  .timeline-booking-panel .timeline-booking-room-photo {
+    height: clamp(3.5rem, 10dvh, 5.5rem);
+  }
+  .timeline-workspace-portable .timeline-floating-field {
+    --timeline-field-height: 2.5rem;
+    --timeline-field-label-size: 0.75rem;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

@@ -113,7 +113,7 @@ export default function DashboardToolbar({
               <span>
                 {formatDate(selectedDateObj, language)}
               </span>
-              <ChevronDown className={`w-3.5 h-3.5 text-brand-500 transition-transform duration-200 ${isCalendarOpen ? 'rotate-180' : ''}`} />
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isPortable ? 'text-brand-600' : 'text-brand-500'} ${isCalendarOpen ? 'rotate-180' : ''}`} />
             </button>
 
             {/* Backdrop to close calendar when clicking outside */}
