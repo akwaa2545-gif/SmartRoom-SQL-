@@ -93,7 +93,7 @@ export default function BookingCard({
           if (!detailsOpen && !panelRef.current?.contains(document.activeElement) &&
               !(event.relatedTarget instanceof Node && panelRef.current?.contains(event.relatedTarget))) dismiss();
         }}
-        className={`booking-card relative flex min-w-0 flex-col rounded-lg border border-solid border-l-[3px] text-left leading-tight ${isTimeline ? 'booking-timeline-card shrink-0 grow overflow-hidden px-1.5 py-px focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600' : 'px-2 py-1.5'} ${condensed ? 'booking-card-compact' : ''} ${portableTimeline ? 'booking-card-portable-timeline' : ''} ${timelineDepartmentClass} ${className}`}
+        className={`booking-card relative flex min-w-0 flex-col rounded-lg border border-solid border-l-[3px] text-left leading-tight ${isTimeline ? 'booking-timeline-card shrink-0 grow overflow-hidden px-1.5 py-px focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600' : 'status-booking-card px-2 py-1.5'} ${condensed ? 'booking-card-compact' : ''} ${portableTimeline ? 'booking-card-portable-timeline' : ''} ${timelineDepartmentClass} ${className}`}
       >
         <div className="booking-card-information flex min-w-0 flex-1 flex-col">
           <div className="booking-info-row booking-info-purpose flex min-w-0 items-center gap-1.5">
@@ -132,7 +132,7 @@ export default function BookingCard({
             if (event.key === 'Escape') { dismiss(); triggerRef.current?.focus(); }
           }}>
             <div className="min-h-0 overflow-hidden">
-              <div className="grid gap-1.5 pt-1.5">
+              <div className="grid gap-1 pt-1">
                 <BookingCardDetails booking={booking} language={language} />
                 {mascot && <div>{mascot}</div>}
                 {ownerAction && <div onFocus={() => setDetailsOpen(true)}>{ownerAction}</div>}

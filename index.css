@@ -84,6 +84,14 @@ body {
 .booking-info-purpose {
   background-color: color-mix(in srgb, currentColor 13%, transparent);
 }
+.status-booking-card .booking-info-row {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.status-booking-card .booking-card-information {
+  gap: 0.25rem;
+}
 .booking-timeline-card .booking-card-information {
   gap: 1px;
 }
@@ -892,22 +900,28 @@ body {
   transform: translateX(0);
 }
 @media (min-width: 1024px) {
-  main.dashboard-timeline-main {
+  main.dashboard-overview-main {
     display: flex;
     flex-direction: column;
     height: 100dvh;
     padding: 0.5rem 1rem;
     overflow: hidden;
   }
-  .dashboard-timeline-layout,
-  .dashboard-timeline-view {
+  .dashboard-overview-layout,
+  .dashboard-overview-view {
     display: flex;
     flex: 1;
     flex-direction: column;
     min-height: 0;
   }
-  .dashboard-timeline-view {
+  .dashboard-overview-view {
     gap: 0.5rem;
+  }
+  .dashboard-status-content {
+    flex: 1;
+    min-height: 0;
+    align-content: start;
+    overflow: auto;
   }
   .timeline-workspace {
     flex: 1;

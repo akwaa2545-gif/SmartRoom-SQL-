@@ -2671,7 +2671,7 @@ const SmartRoomApplication: React.FC = () => {
       </aside>
 
       {/* Main Content */}
-      <main className={`flex-1 min-w-0 p-6 pt-20 md:p-8 overflow-y-auto ${currentView === "dashboard" && dashboardActiveView === "timeline" && selectedRoomId === "ALL" ? "dashboard-timeline-main" : ""}`}>
+      <main className={`flex-1 min-w-0 p-6 pt-20 md:p-8 overflow-y-auto ${currentView === "dashboard" && selectedRoomId === "ALL" ? "dashboard-overview-main" : ""}`}>
         {currentView === "dashboard" && portableArchiveUnavailable && (
           <p role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
             {uiText(language, "The Portable API does not support automatic no-show archiving. Unarchived bookings stay on the schedule.", "Portable API ไม่รองรับการจัดเก็บรายการที่ไม่ได้เช็กอินโดยอัตโนมัติ รายการที่ยังไม่ได้จัดเก็บจะยังแสดงในตาราง", "Portable APIは未チェックインの予約の自動アーカイブに対応していません。未処理の予約は予定表に残ります。", "Portable API 不支援自動封存未簽到的預約。尚未封存的預約會保留在行程表上。", "Portable API 不支持自动归档未签到的预订。尚未归档的预订会保留在日程表上。")}
