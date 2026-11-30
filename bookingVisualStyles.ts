@@ -19,21 +19,21 @@ const DEFAULT_STYLE: DepartmentBookingStyle = {
 };
 
 const DEPARTMENT_STYLES: Record<string, DepartmentBookingStyle> = {
-  managing_director: { itemClass: '!bg-amber-50 !border-amber-300 !text-amber-950',   badgeClass: '!bg-amber-100 !border-amber-300 !text-amber-900',   dotClass: 'bg-amber-500' },
-  hr:                { itemClass: '!bg-rose-50 !border-rose-300 !text-rose-950',       badgeClass: '!bg-rose-100 !border-rose-300 !text-rose-800',       dotClass: 'bg-rose-500' },
+  managing_director: { itemClass: '!bg-amber-100 !border-amber-400 !text-amber-950',   badgeClass: '!bg-amber-100 !border-amber-300 !text-amber-900',   dotClass: 'bg-amber-500' },
+  hr:                { itemClass: '!bg-rose-100 !border-rose-400 !text-rose-950',       badgeClass: '!bg-rose-100 !border-rose-300 !text-rose-800',       dotClass: 'bg-rose-500' },
   sustainability:    { itemClass: '!bg-emerald-100 !border-emerald-500 !text-emerald-950', badgeClass: '!bg-emerald-100 !border-emerald-300 !text-emerald-800', dotClass: 'bg-emerald-500' },
-  fin_acc:           { itemClass: '!bg-cyan-50 !border-cyan-300 !text-cyan-950',       badgeClass: '!bg-cyan-100 !border-cyan-300 !text-cyan-800',       dotClass: 'bg-cyan-500' },
-  planning:          { itemClass: '!bg-blue-50 !border-blue-300 !text-blue-950',       badgeClass: '!bg-blue-100 !border-blue-300 !text-blue-800',       dotClass: 'bg-blue-500' },
-  procurement:       { itemClass: '!bg-fuchsia-50 !border-fuchsia-300 !text-fuchsia-950', badgeClass: '!bg-fuchsia-100 !border-fuchsia-300 !text-fuchsia-800', dotClass: 'bg-fuchsia-500' },
-  prod_eng:          { itemClass: '!bg-orange-50 !border-orange-300 !text-orange-950', badgeClass: '!bg-orange-100 !border-orange-300 !text-orange-800', dotClass: 'bg-orange-500' },
-  technology:        { itemClass: '!bg-violet-50 !border-violet-300 !text-violet-950', badgeClass: '!bg-violet-100 !border-violet-300 !text-violet-800', dotClass: 'bg-violet-500' },
+  fin_acc:           { itemClass: '!bg-cyan-100 !border-cyan-400 !text-cyan-950',       badgeClass: '!bg-cyan-100 !border-cyan-300 !text-cyan-800',       dotClass: 'bg-cyan-500' },
+  planning:          { itemClass: '!bg-blue-100 !border-blue-400 !text-blue-950',       badgeClass: '!bg-blue-100 !border-blue-300 !text-blue-800',       dotClass: 'bg-blue-500' },
+  procurement:       { itemClass: '!bg-fuchsia-100 !border-fuchsia-400 !text-fuchsia-950', badgeClass: '!bg-fuchsia-100 !border-fuchsia-300 !text-fuchsia-800', dotClass: 'bg-fuchsia-500' },
+  prod_eng:          { itemClass: '!bg-orange-100 !border-orange-400 !text-orange-950', badgeClass: '!bg-orange-100 !border-orange-300 !text-orange-800', dotClass: 'bg-orange-500' },
+  technology:        { itemClass: '!bg-violet-100 !border-violet-400 !text-violet-950', badgeClass: '!bg-violet-100 !border-violet-300 !text-violet-800', dotClass: 'bg-violet-500' },
   equipment_engineering: { itemClass: '!bg-teal-100 !border-teal-500 !text-teal-950', badgeClass: '!bg-teal-100 !border-teal-300 !text-teal-800',   dotClass: 'bg-teal-500' },
-  facility:          { itemClass: '!bg-slate-50 !border-slate-300 !text-slate-900',   badgeClass: '!bg-slate-100 !border-slate-300 !text-slate-700',   dotClass: 'bg-slate-500' },
-  qa:                { itemClass: '!bg-yellow-50 !border-yellow-300 !text-yellow-950', badgeClass: '!bg-yellow-100 !border-yellow-300 !text-yellow-800', dotClass: 'bg-yellow-500' },
+  facility:          { itemClass: '!bg-slate-100 !border-slate-400 !text-slate-900',   badgeClass: '!bg-slate-100 !border-slate-300 !text-slate-700',   dotClass: 'bg-slate-500' },
+  qa:                { itemClass: '!bg-yellow-100 !border-yellow-400 !text-yellow-950', badgeClass: '!bg-yellow-100 !border-yellow-300 !text-yellow-800', dotClass: 'bg-yellow-500' },
   ta_mfg:            { itemClass: '!bg-lime-100 !border-lime-500 !text-lime-950',       badgeClass: '!bg-lime-100 !border-lime-300 !text-lime-800',       dotClass: 'bg-lime-500' },
   sc:                { itemClass: '!bg-green-100 !border-green-500 !text-green-950',   badgeClass: '!bg-green-100 !border-green-300 !text-green-800',   dotClass: 'bg-green-500' },
   it:                { itemClass: 'booking-it-neon',                                   badgeClass: 'booking-it-neon !border-cyan-300 !text-sky-950',     dotClass: 'bg-cyan-500' },
-  te:                { itemClass: '!bg-red-50 !border-red-300 !text-red-950',         badgeClass: '!bg-red-100 !border-red-300 !text-red-800',         dotClass: 'bg-red-500' },
+  te:                { itemClass: '!bg-red-100 !border-red-400 !text-red-950',         badgeClass: '!bg-red-100 !border-red-300 !text-red-800',         dotClass: 'bg-red-500' },
 };
 
 const RAW_DEPARTMENT_ALIASES: Record<string, string> = {
@@ -100,7 +100,7 @@ export const getDepartmentBookingStyle = (
     if (styleKey === 'it') {
       return {
         ...DEPARTMENT_STYLES.it,
-        itemClass: '!bg-sky-50 !border-sky-300 !text-sky-950',
+        itemClass: '!bg-sky-100 !border-sky-400 !text-sky-950',
       };
     }
     return DEPARTMENT_STYLES[styleKey] || DEFAULT_STYLE;

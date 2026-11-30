@@ -1,5 +1,5 @@
 import React, { useCallback, useId, useRef, useState } from 'react';
-import { UserRound } from 'lucide-react';
+import { FileText, UserRound } from 'lucide-react';
 import { getBookingDepartmentClass } from '../bookingVisualStyles';
 import { formatTimeRange, TRANSLATIONS, uiText, type Language } from '../translations';
 import type { Booking } from '../types';
@@ -59,7 +59,7 @@ export default function BookingCard({
         <span className="min-w-0"><span className="sr-only">{TRANSLATIONS[language].bookingStatus} </span>{statusLabel}</span>
       </span>
   );
-  const titleClass = `block min-w-0 flex-1 truncate text-left font-bold ${stacked ? 'text-[11px] leading-3' : isTimeline ? 'text-[13px] leading-[14px]' : 'text-xs'}`;
+  const titleClass = `block min-w-0 flex-1 truncate text-left font-bold ${isTimeline ? 'text-xs leading-3' : 'text-xs'}`;
   const toggleDetails = () => {
     if (detailsOpen) {
       dismiss();
@@ -89,37 +89,36 @@ export default function BookingCard({
           if (!detailsOpen && !panelRef.current?.contains(document.activeElement) &&
               !(event.relatedTarget instanceof Node && panelRef.current?.contains(event.relatedTarget))) dismiss();
         }}
-        className={`booking-card relative flex min-w-0 flex-col rounded-lg border border-solid border-l-[3px] px-2 text-left leading-tight ${isTimeline ? 'shrink-0 grow overflow-hidden focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600' : 'py-1.5'} ${isTimeline && !stacked ? 'py-0.5' : ''} ${departmentClass} ${className}`}
+        className={`booking-card relative flex min-w-0 flex-col rounded-lg border border-solid border-l-[3px] text-left leading-tight ${isTimeline ? 'booking-timeline-card shrink-0 grow overflow-hidden px-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600' : 'px-2 py-1.5'} ${condensed ? 'booking-card-compact' : ''} ${stacked ? 'booking-card-stacked' : isTimeline ? 'py-px' : ''} ${departmentClass} ${className}`}
       >
-        <div className="flex min-w-0 items-baseline gap-2">
-          {hasDetailsTrigger ? (
-            <button ref={triggerRef} type="button" title={title} aria-expanded={isTimeline ? Boolean(hoverAnchor) : detailsOpen}
-              aria-haspopup={isTimeline ? 'dialog' : undefined}
-              aria-controls={isTimeline && !hoverAnchor ? undefined : panelId}
-              className={`${titleClass} rounded-sm hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600`}
-              onClick={event => { event.stopPropagation(); toggleDetails(); }}>
-              <span className="sr-only">{detailsLabel}: </span>{title}
-            </button>
-          ) : <p className={titleClass} title={title}>{title}</p>}
-          {showTime && (
-            <span className="shrink-0 whitespace-nowrap text-[10px] font-medium tabular-nums text-slate-600">
-              {formatTimeRange(booking.startTime, booking.endTime, language)}
-            </span>
-          )}
-        </div>
-        <div className={`flex min-w-0 items-center gap-1.5 text-[11px] font-medium leading-3 ${stacked ? 'mt-auto' : 'mt-px'}`}>
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <UserRound aria-hidden="true" className="h-3 w-3 shrink-0 text-slate-500" />
-            <p className="min-w-0 truncate" title={organizer}>{organizer}</p>
-            {organizerAdornment && <span className="shrink-0">{organizerAdornment}</span>}
+        <div className="booking-card-information flex min-w-0 flex-1 flex-col">
+          <div className="booking-info-row booking-info-purpose flex min-w-0 items-center gap-1.5">
+            <FileText aria-hidden="true" className="h-3 w-3 shrink-0 opacity-75" />
+            {hasDetailsTrigger ? (
+              <button ref={triggerRef} type="button" title={title} aria-expanded={isTimeline ? Boolean(hoverAnchor) : detailsOpen}
+                aria-haspopup={isTimeline ? 'dialog' : undefined}
+                aria-controls={isTimeline && !hoverAnchor ? undefined : panelId}
+                className={`${titleClass} rounded-sm hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600`}
+                onClick={event => { event.stopPropagation(); toggleDetails(); }}>
+                <span className="sr-only">{detailsLabel}: </span>{title}
+              </button>
+            ) : <p className={titleClass} title={title}>{title}</p>}
+            {showTime && (
+              <span className="shrink-0 whitespace-nowrap text-[10px] font-medium tabular-nums">
+                {formatTimeRange(booking.startTime, booking.endTime, language)}
+              </span>
+            )}
           </div>
-          {stacked && renderStatusBadge(true)}
-        </div>
-        {isTimeline && !condensed && (
-          <div className="mt-px">
-            <BookingCardDetails booking={booking} language={language} compact />
+          <div className={`booking-card-organizer flex min-w-0 flex-1 items-stretch gap-1.5 text-[11px] font-medium leading-3 ${stacked ? 'mt-auto' : ''}`}>
+            <div className="booking-info-row flex min-w-0 flex-1 items-center gap-1.5">
+              <UserRound aria-hidden="true" className="h-3 w-3 shrink-0 opacity-75" />
+              <p className="min-w-0 truncate" title={organizer}>{organizer}</p>
+              {organizerAdornment && <span className="shrink-0">{organizerAdornment}</span>}
+            </div>
+            {stacked && <span className="flex shrink-0 self-end">{renderStatusBadge(true)}</span>}
           </div>
-        )}
+          {isTimeline && !stacked && <BookingCardDetails booking={booking} language={language} compact />}
+        </div>
         {showTime && (
           <div id={panelId} className="booking-card-expansion" onKeyDown={event => {
             if (event.key === 'Escape') { dismiss(); triggerRef.current?.focus(); }
@@ -133,7 +132,7 @@ export default function BookingCard({
             </div>
           </div>
         )}
-        {!stacked && <div className="mt-auto flex justify-end pt-px">{renderStatusBadge()}</div>}
+        {!stacked && <div className="mt-auto flex justify-end">{renderStatusBadge()}</div>}
       </div>
       {isTimeline && hoverAnchor && (
         <BookingCardPopover
@@ -148,9 +147,9 @@ export default function BookingCard({
           onDismiss={dismiss}
           children={(
             <div className="space-y-1.5">
-              <div>
-                <p className="text-xs font-bold">{title}</p>
-                <p className="mt-0.5 text-[11px] font-medium">{organizer}</p>
+              <div className="grid gap-1">
+                <p className="booking-info-row booking-info-purpose flex items-start gap-1.5 text-xs font-bold"><FileText aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 opacity-75" />{title}</p>
+                <p className="booking-info-row flex items-start gap-1.5 text-[11px] font-medium"><UserRound aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 opacity-75" />{organizer}</p>
               </div>
               <BookingCardDetails booking={booking} language={language} />
               <div className="flex flex-wrap items-end gap-1.5">

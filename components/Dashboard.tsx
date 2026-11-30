@@ -1283,7 +1283,7 @@ const Dashboard: React.FC<DashboardProps> = ({
       id={isTimelineBooking ? 'timeline-booking-form' : undefined}
       onSubmit={handleInlineSubmit}
       noValidate
-      className={isTimelineBooking ? 'flex flex-col gap-3.5 px-4 py-4' : 'flex flex-col space-y-4 p-6'}
+      className={isTimelineBooking ? 'flex flex-col gap-3 px-4 py-3' : 'flex flex-col space-y-4 p-6'}
     >
       {/* Selected Time Info */}
       {!isTimelineBooking && (
@@ -2013,7 +2013,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                         const startStr = `${h.toString().padStart(2, '0')}:00`;
                         const endStr = `${(h + 1).toString().padStart(2, '0')}:00`;
                         return (
-                          <th scope="col" key={h} data-timeline-hour={h} className="px-2 py-2.5 text-center text-[11px] tabular-nums text-corporate-ink font-bold timeline-grid-slot whitespace-nowrap lg:py-2">
+                          <th scope="col" key={h} data-timeline-hour={h} className="timeline-grid-slot whitespace-nowrap border-r border-corporate-line px-2 py-2.5 text-center text-xs font-bold tabular-nums text-corporate-ink last:border-r-0 lg:py-2">
                             {formatTimeRange(startStr, endStr, language)}
                           </th>
                         );
@@ -2185,13 +2185,13 @@ const Dashboard: React.FC<DashboardProps> = ({
               <div className="timeline-booking-dock" data-open={!!timelineRoom} inert={!timelineRoom} aria-hidden={!timelineRoom}>
                 <div className="timeline-booking-clip">
                   <aside aria-labelledby="timeline-booking-panel-title" className="timeline-booking-panel flex flex-col rounded-xl border border-corporate-line bg-white shadow-sm">
-                    <header className="flex shrink-0 items-center gap-2.5 rounded-t-[11px] bg-brand-500 px-4 py-3 text-corporate-ink">
+                    <header className="flex shrink-0 items-center gap-2.5 rounded-t-[11px] bg-brand-500 px-4 py-2.5 text-corporate-ink">
                       <Calendar className="h-5 w-5 shrink-0" aria-hidden="true" />
                       <h3 id="timeline-booking-panel-title" className="text-base font-bold">{t.bookingPanel}</h3>
                     </header>
                     <div className="timeline-booking-body min-h-0 flex-1">
                       {displayedTimelinePanelDetails && (
-                        <section aria-label={t.bookingSummary} className="border-b border-corporate-line bg-corporate-canvas px-4 py-3">
+                        <section aria-label={t.bookingSummary} className="border-b border-corporate-line bg-corporate-canvas px-4 py-2.5">
                           <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 text-sm text-slate-900">
                             <div>
                               <dt className="text-[11px] font-semibold text-slate-600">{t.room}</dt>
@@ -2246,7 +2246,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                         </section>
                       ) : renderBookingForm(true)}
                     </div>
-                    <footer className="grid shrink-0 grid-cols-2 gap-2 border-t border-corporate-line bg-corporate-canvas px-4 py-3">
+                    <footer className="grid shrink-0 grid-cols-2 gap-2 border-t border-corporate-line bg-corporate-canvas px-4 py-2.5">
                       <button
                         type="button"
                         disabled={isSubmitting || !!dragPreview}

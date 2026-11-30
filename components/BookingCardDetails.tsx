@@ -24,10 +24,10 @@ export default function BookingCardDetails({ booking, language, compact = false 
   if (!fields.length) return null;
 
   return (
-    <div className={`grid ${compact ? 'gap-px text-[11px] leading-3' : 'gap-1 text-[11px] leading-4'}`}>
+    <div className={compact ? 'booking-card-inline-details' : 'grid gap-1 text-[11px] leading-4'}>
       {fields.map(({ icon: Icon, label, value }) => (
-        <div key={label} className="flex min-w-0 items-start gap-1.5">
-          <Icon aria-hidden="true" className={`h-3 w-3 shrink-0 text-slate-500 ${compact ? '' : 'mt-0.5'}`} />
+        <div key={label} className={`booking-info-row flex min-w-0 gap-1.5 ${compact ? 'items-center text-[11px] leading-3' : 'items-start'}`}>
+          <Icon aria-hidden="true" className={`h-3 w-3 shrink-0 opacity-75 ${compact ? '' : 'mt-0.5'}`} />
           <span className={compact ? 'min-w-0 truncate' : 'min-w-0'}>
             <span className="sr-only">{label} </span>{value}
           </span>

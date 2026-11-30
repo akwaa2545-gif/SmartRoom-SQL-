@@ -1,5 +1,6 @@
 import React, { type PointerEvent, type ReactNode } from 'react';
-import { localeOf, uiText, type Language } from '../translations';
+import { Check } from 'lucide-react';
+import { localeOf, TRANSLATIONS, uiText, type Language } from '../translations';
 import { HOUR_MS, type FreeFragment, type Segment, type TimeSpan } from '../utils/portableTimeline';
 import { getPortableBookingEndedLabel } from '../utils/portableBookingPresentation';
 
@@ -15,11 +16,11 @@ export function formatPortableInterval(span: TimeSpan, language: Language) {
 }
 
 const segmentStyles: Record<Segment['kind'], string> = {
-  booked: 'bg-sky-400',
-  ended: 'bg-sky-200',
-  elapsed: 'bg-slate-200',
+  booked: 'bg-sky-700',
+  ended: 'bg-sky-400',
+  elapsed: 'bg-slate-400',
   available: 'bg-availability-border',
-  unavailable: 'bg-slate-400',
+  unavailable: 'bg-slate-600',
 };
 
 interface Props {
@@ -46,6 +47,7 @@ export default function PortableTimelineCell({
     unavailable: uiText(language, 'Unavailable', 'ไม่ว่าง', '予約不可', '無法預約', '无法预订'),
   };
   const bookNow = uiText(language, 'Book Now', 'จองตอนนี้', '今すぐ予約', '立即預約', '立即预订');
+  const selectedLabel = TRANSLATIONS[language].timelineSlotSelected;
   const percent = (length: number) => `${length / HOUR_MS * 100}%`;
   const selection = segments.filter(segment => segment.kind === 'available').flatMap(segment =>
     selected.map(item => ({ start: Math.max(segment.start, item.start), end: Math.min(segment.end, item.end) }))
@@ -56,7 +58,7 @@ export default function PortableTimelineCell({
 
   return (
     <td className="relative border-r border-corporate-line timeline-grid-slot">
-      <div className="timeline-slot-surface flex h-[6.5rem] min-w-0 flex-col gap-0.5 rounded-md border border-corporate-line bg-corporate-canvas p-0.5">
+      <div className={`timeline-slot-surface flex h-[6.5rem] min-w-0 flex-col gap-0.5 rounded-md border border-corporate-line p-0.5 ${emptyLabel === labels.elapsed ? 'bg-corporate-header' : 'bg-corporate-canvas'}`}>
         <div className="relative flex h-2 shrink-0 overflow-hidden rounded-sm bg-corporate-header lg:h-1.5">
           {segments.map(segment => (
             <span key={segment.start} role="img" aria-label={`${labels[segment.kind]} · ${formatPortableInterval(segment, language)}`}
@@ -69,13 +71,13 @@ export default function PortableTimelineCell({
               style={{ left: percent(span.start - slot.start), width: percent(span.end - span.start) }} />
           ))}
         </div>
-        {cards.length > 0 && <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-0.5 overflow-y-auto">{cards}</div>}
+        {cards.length > 0 && <div className="timeline-booking-stack flex min-h-0 min-w-0 flex-1 flex-col gap-px overflow-y-auto">{cards}</div>}
         {fragments.length > 0 && (
           <div className={`flex min-w-0 gap-0.5 overflow-x-auto px-px py-px ${cards.length ? 'timeline-slot-partial shrink-0' : 'flex-1'}`}>
             {fragments.map(fragment => {
               const pressed = selected.some(item => item.end === fragment.end && (item.bookNow || item.start === fragment.start));
               const interval = formatPortableInterval(fragment, language);
-              const label = `${roomName} · ${fragment.bookNow ? bookNow : labels.available} · ${interval}`;
+              const label = `${roomName} · ${pressed ? selectedLabel : fragment.bookNow ? bookNow : labels.available} · ${interval}`;
               return (
                 <button key={fragment.end} type="button" data-timeline-slot={fragment.hour} data-timeline-fragment={fragment.end}
                   aria-pressed={pressed} aria-label={label} title={label} disabled={disabled}
@@ -84,8 +86,13 @@ export default function PortableTimelineCell({
                   style={{ flexGrow: fragment.end - fragment.start }}
                   className={`min-h-7 min-w-8 basis-0 touch-manipulation select-none truncate rounded border px-1 text-center text-[10px] font-semibold focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-600 disabled:opacity-60 ${pressed
                     ? 'border-brand-700 bg-brand-500 text-corporate-ink'
-                    : 'border-availability-border bg-availability-surface text-availability-ink hover:bg-availability-hover'}`}>
-                  {isWholeFree ? labels.available : interval}
+                    : 'border-availability-border bg-availability-hover text-availability-ink hover:bg-availability-surface'}`}>
+                  {pressed ? (
+                    <span className="flex min-w-0 items-center justify-center gap-1">
+                      <Check aria-hidden="true" className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{isWholeFree ? selectedLabel : `${selectedLabel} · ${interval}`}</span>
+                    </span>
+                  ) : isWholeFree ? labels.available : interval}
                 </button>
               );
             })}
