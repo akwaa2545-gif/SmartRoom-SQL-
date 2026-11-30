@@ -6,7 +6,7 @@ type DepartmentBookingStyle = {
   dotClass: string;
 };
 
-type DepartmentBookingStyleContext = 'timeline' | 'card' | 'default';
+type DepartmentBookingStyleContext = 'timeline' | 'timelineCard' | 'card' | 'default';
 
 type DepartmentBookingStyleOptions = {
   context?: DepartmentBookingStyleContext;
@@ -85,7 +85,7 @@ const DEPARTMENT_DARK_STYLES: Record<string, DepartmentBookingStyle> = {
 };
 
 const DEFAULT_DARK_STYLE: DepartmentBookingStyle = {
-  itemClass: '!bg-orange-300 !border-orange-400 !text-orange-955',
+  itemClass: '!bg-orange-300 !border-orange-400 !text-orange-950',
   badgeClass: '!bg-orange-400/80 !border-orange-500 !text-orange-955',
   dotClass: 'bg-orange-500',
 };
@@ -96,6 +96,9 @@ export const getDepartmentBookingStyle = (
   options: DepartmentBookingStyleOptions = {}
 ): DepartmentBookingStyle => {
   const styleKey = getDepartmentBookingStyleKey(department);
+  if (options.context === 'timelineCard' && styleKey === 'it') {
+    return { ...DEPARTMENT_STYLES.it, itemClass: '!bg-sky-300 !border-sky-400 !text-sky-950' };
+  }
   if (options.context === 'card') {
     if (styleKey === 'it') {
       return {
@@ -105,7 +108,7 @@ export const getDepartmentBookingStyle = (
     }
     return DEPARTMENT_STYLES[styleKey] || DEFAULT_STYLE;
   }
-  const isTimeline = options.context === 'timeline';
+  const isTimeline = options.context === 'timeline' || options.context === 'timelineCard';
 
   if (isTimeline) {
     return DEPARTMENT_DARK_STYLES[styleKey] || DEFAULT_DARK_STYLE;

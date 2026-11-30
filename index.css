@@ -95,9 +95,6 @@ body {
 .booking-timeline-card .booking-card-organizer > .booking-info-row {
   flex: 1 1 0%;
 }
-.booking-card-stacked .booking-card-information {
-  gap: 0;
-}
 .timeline-booking-stack {
   container: booking-slot / size;
 }
@@ -114,36 +111,66 @@ body {
 }
 @media (min-width: 1024px) {
   .timeline-workspace-portable {
-    --timeline-light-surface: #f8fbfe;
-    --timeline-light-header: #edf5fc;
-    --timeline-light-line: #d6e4ef;
+    --timeline-light-surface: #fbfdfe;
+    --timeline-light-header: #dff6fa;
+    --timeline-light-line: #caeaf0;
+    --timeline-mint: #c9f5e3;
+    --timeline-mint-hover: #aaf0d4;
   }
-  .timeline-workspace-portable :is(.timeline-grid-scroll, .timeline-booking-panel, .timeline-slot-surface, th, td) {
+  .timeline-workspace-portable :is(.timeline-grid-scroll, .timeline-booking-panel, th, td) {
     border-color: var(--timeline-light-line);
+  }
+  .timeline-workspace-portable .timeline-grid-scroll,
+  .timeline-workspace-portable .timeline-grid-table tbody > tr > td:first-child {
+    box-shadow: none;
   }
   .timeline-workspace-portable .timeline-grid-heading th {
     background-color: var(--timeline-light-header);
   }
-  .timeline-workspace-portable .timeline-slot-surface {
-    background-color: var(--timeline-light-surface);
+  .timeline-workspace-portable .timeline-grid-table tbody > tr {
+    height: 6.5rem;
+  }
+  .timeline-workspace-portable .timeline-grid-table tbody > tr > td {
+    border-top-color: var(--timeline-light-line);
+  }
+  .timeline-workspace-portable td.timeline-grid-slot {
+    border-right-width: 0;
+    background-image: linear-gradient(var(--timeline-light-line), var(--timeline-light-line));
+    background-position: right;
+    background-repeat: no-repeat;
+    background-size: 1px 100%;
+  }
+  .timeline-workspace-portable .timeline-grid-table .timeline-slot-surface {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    padding: 2px 3px 3px 2px;
+    background-color: transparent;
   }
   .timeline-workspace-portable .timeline-slot-track {
+    height: 4px;
     background-color: var(--timeline-light-header);
   }
   .timeline-workspace-portable [data-segment="available"] {
-    background-color: theme('colors.emerald.500');
+    background-color: #56caa2;
   }
   .timeline-workspace-portable [data-segment="booked"] {
-    background-color: theme('colors.sky.600');
+    background-color: #53b5d5;
   }
   .timeline-workspace-portable [data-segment="elapsed"] {
-    background-color: theme('colors.slate.300');
+    background-color: #f2f8f9;
+  }
+  .timeline-workspace-portable td[data-elapsed="true"] {
+    background-color: var(--timeline-light-surface);
   }
   .timeline-workspace-portable button[data-timeline-fragment][aria-pressed="false"] {
-    background-color: color-mix(in srgb, theme('colors.availability.surface') 64%, white);
+    border-color: #a5e4d0;
+    background-color: var(--timeline-mint);
   }
   .timeline-workspace-portable button[data-timeline-fragment][aria-pressed="false"]:hover:not(:disabled) {
-    background-color: theme('colors.availability.surface');
+    background-color: var(--timeline-mint-hover);
   }
   .timeline-workspace-portable :is(button[data-timeline-fragment][aria-pressed="true"], .timeline-booking-panel header) {
     background-image: linear-gradient(145deg, #ffffff33, transparent);
@@ -152,52 +179,123 @@ body {
     background-color: var(--timeline-light-surface);
     border-color: var(--timeline-light-line);
   }
-  .booking-card-desktop-summary {
-    padding: 0.1875rem 0.4375rem;
-    background-image: linear-gradient(#ffffffb8, #ffffffb8);
-  }
-  .booking-card-desktop-summary .booking-card-information {
-    justify-content: center;
-    gap: 0.125rem;
-  }
-  .booking-card-desktop-summary .booking-info-purpose {
-    flex: none;
-    padding: 0;
-    background: none;
-  }
-  .booking-card-desktop-summary .booking-info-purpose button {
-    line-height: 1rem;
-  }
-  .booking-card-desktop-summary :is(.booking-info-purpose > svg, .booking-card-organizer, .booking-card-inline-details) {
-    display: none;
-  }
-  .booking-card-desktop-summary .booking-card-summary-time {
-    display: block;
-    line-height: 0.875rem;
-  }
-  .timeline-booking-stack:has(> .booking-card-desktop-summary.booking-card-stacked) {
-    gap: 0.1875rem;
-  }
-  .booking-card-desktop-summary.booking-card-stacked {
-    flex: 0 0 auto;
-    min-height: 1.5rem;
-    padding-block: 0;
-  }
-  .booking-card-desktop-summary.booking-card-stacked .booking-card-information {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 0.375rem;
-  }
-  .booking-card-desktop-summary.booking-card-stacked .booking-card-organizer {
+
+  .timeline-workspace-portable .timeline-booking-stack {
     display: contents;
   }
-  .booking-card-desktop-summary.booking-card-stacked .booking-card-organizer > .booking-info-row {
-    display: none;
+  .timeline-workspace-portable .timeline-slot-partial {
+    position: absolute;
+    inset: auto 3px 2px 2px;
   }
-  .booking-card-desktop-summary .booking-card-stack-badge {
-    align-self: center;
+  .timeline-workspace-portable .timeline-slot-partial[data-aligned="true"] {
+    inset: 8px 0 3px;
+    overflow: hidden;
+  }
+  .timeline-slot-partial[data-aligned="true"] button {
+    position: absolute;
+    inset-block: 0;
+    left: calc(var(--fragment-left) + 1px);
+    width: calc(var(--fragment-width) - 2px);
+    min-width: 0;
+  }
+  .portable-timeline-booking {
+    position: absolute;
+    z-index: 1;
+    inset-block: 8px 3px;
+    left: var(--booking-left);
+    width: var(--booking-width);
+    padding-inline: min(5%, 1px);
+    container: portable-booking / size;
+  }
+  .portable-timeline-booking[data-free-lane="true"] {
+    bottom: 30px;
+  }
+  .booking-timeline-card.booking-card-portable-timeline {
+    height: 100%;
+    padding: 2px 3px;
+    border-width: 1px;
+    border-radius: 5px;
+    box-shadow: none;
+  }
+  .booking-card-portable-timeline .booking-card-information {
+    justify-content: flex-start;
+    gap: 1px;
+  }
+  .booking-card-portable-timeline :is(.booking-info-row, .booking-card-organizer) {
+    flex: 1 0 auto;
+    min-height: 12px;
+  }
+  .booking-card-portable-timeline .booking-info-row {
+    padding: 0 4px;
+    border-radius: 3px;
+    background-color: rgb(255 255 255 / 38%);
+  }
+  .booking-card-portable-timeline .booking-info-purpose {
+    background-color: rgb(255 255 255 / 56%);
+  }
+  .booking-card-portable-timeline .booking-card-inline-details {
+    display: contents;
+  }
+  .booking-card-portable-timeline .booking-card-status {
+    margin-top: 1px;
     white-space: nowrap;
+  }
+  .booking-card-portable-timeline .booking-card-status-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .booking-card-portable-timeline .booking-info-purpose button::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+  }
+  @container portable-booking (max-width: 9rem) or (max-height: 5.25rem) {
+    .booking-card-portable-timeline .booking-card-information {
+      justify-content: flex-start;
+    }
+    .booking-card-portable-timeline .booking-info-purpose {
+      flex: none;
+      min-height: 15px;
+    }
+    .booking-card-portable-timeline :is(.booking-card-organizer, .booking-card-inline-details) {
+      display: none;
+    }
+    .booking-card-portable-timeline .booking-card-summary-time {
+      display: block;
+      padding-inline: 4px;
+      line-height: 0.875rem;
+    }
+  }
+  @container portable-booking (max-width: 6rem) {
+    .booking-card-portable-timeline .booking-card-status {
+      padding-inline: 3px;
+    }
+    .booking-card-portable-timeline .booking-card-status-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+  @container portable-booking (max-width: 4rem) {
+    .booking-timeline-card.booking-card-portable-timeline,
+    .booking-card-portable-timeline .booking-info-purpose {
+      padding-inline: 1px;
+    }
+    .booking-card-portable-timeline .booking-info-purpose > svg {
+      display: none;
+    }
+  }
+  @container portable-booking (max-width: 2rem) {
+    .booking-card-portable-timeline .booking-card-summary-time {
+      display: none;
+    }
+  }
+  @container portable-booking (max-width: 1rem) {
+    .booking-card-portable-timeline .booking-card-status {
+      padding-inline: 0;
+    }
   }
 }
 @keyframes booking-card-popover-in {

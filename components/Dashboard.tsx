@@ -27,7 +27,7 @@ import {
 import { TRANSLATIONS, formatTimeString, formatDate, translateText, isRoomClosedAt, isRoomClosedAllDay, formatDepartment, getDepartmentSelectOptions, formatTimeRange, localeOf, uiText, type Language } from '../translations';
 import { getBookingDepartmentClassForState } from '../bookingVisualStyles';
 import BookingCard from './BookingCard';
-import PortableTimelineCell, { formatPortableClock, formatPortableInterval } from './PortableTimelineCell';
+import PortableTimelineCell, { formatPortableClock, formatPortableInterval, needsPortableFragmentLane } from './PortableTimelineCell';
 import BookingDepartmentDropdown from './BookingDepartmentDropdown';
 import CheckInValidationModal from './CheckInValidationModal';
 import ConfirmationModal from './ConfirmationModal';
@@ -558,7 +558,7 @@ const Dashboard: React.FC<DashboardProps> = ({
     );
   };
 
-  const renderBookingCard = (booking: Booking, { showTime = false, condensed = false, stacked = false, desktopSummary = false } = {}) => {
+  const renderBookingCard = (booking: Booking, { showTime = false, condensed = false, portableTimeline = false } = {}) => {
     const state = getBookingDisplayState(booking);
     const rank = getBookingLeaderboardRank(booking);
     const honor = getLeaderboardHonorInfo(rank, language);
@@ -574,8 +574,7 @@ const Dashboard: React.FC<DashboardProps> = ({
           statusTooltip={!isPortable && (state === 'waitForVerify' || state === 'roomInUse' || state === 'noCheckIn') ? checkInWindowTooltip : undefined}
           showTime={showTime}
           condensed={condensed}
-          stacked={stacked}
-          desktopSummary={desktopSummary}
+          portableTimeline={portableTimeline}
           ownerAction={renderOwnerAction(booking)}
           className={honor?.frameClass}
           organizerAdornment={honor && <span title={honor.shortTitle + ' #' + rank}>{honor.icon}</span>}
@@ -2025,8 +2024,17 @@ const Dashboard: React.FC<DashboardProps> = ({
                     {sortedRooms.map(room => {
                       const isFocusedRoom = room.id === focusedTimelineRoomId;
                       const portableSchedule = roomTimeline.get(room.id);
+                      const gridStart = bangkokHour(dateStr, hours[0]);
+                      const gridEnd = bangkokHour(dateStr, hours[hours.length - 1] + 1);
                       const portableBookings = isPortable ? bookings.filter(booking => booking.roomId === room.id &&
-                        booking.status !== BookingStatus.REJECTED && booking.status !== BookingStatus.NO_SHOW) : [];
+                        booking.status !== BookingStatus.REJECTED && booking.status !== BookingStatus.NO_SHOW)
+                        .map(booking => ({
+                          booking,
+                          start: Math.max(gridStart, +booking.startTime),
+                          end: Math.min(gridEnd, +booking.endTime, booking.actualEndTime ? +booking.actualEndTime : Infinity),
+                          ended: Boolean(booking.actualEndTime),
+                        })).filter(interval => interval.start < interval.end)
+                        .sort((left, right) => left.start - right.start) : [];
                       const row1Cells = isPortable ? [] : hours.map(hour => {
                         const { status, booking, isPast, closureCheck } = getTimelineSlot(room, hour);
                         const isClosedHour = closureCheck.closed;
@@ -2068,25 +2076,33 @@ const Dashboard: React.FC<DashboardProps> = ({
                               const start = bangkokHour(dateStr, hour);
                               const end = start + HOUR_MS;
                               const now = portableSchedule?.now ?? +liveTime;
-                              const occupied = portableBookings.filter(booking => +booking.startTime < end && +booking.endTime > start);
-                              const cardBookings = occupied.filter(booking => +booking.startTime >= start || hour === BOOKING_START_HOUR);
+                              const occupied = portableBookings.filter(interval => interval.start < end && interval.end > start);
+                              const cardBookings = occupied.filter(interval => interval.start >= start);
                               const fragments = portableSchedule?.fragments.filter(fragment => fragment.hour === hour) ?? [];
-                              const stacked = cardBookings.length > 1;
                               const selected = dragPreview?.roomId === room.id
                                 ? resolveFragments(room.id, dragPreview.hours)
                                 : !dragPreview && timelineRoom?.id === room.id ? timelineSelection?.fragments ?? [] : [];
                               return <React.Fragment key={hour}><PortableTimelineCell
                                 roomName={room.name} slot={{ start, end }} language={language} disabled={isSubmitting}
                                 fragments={fragments}
-                                segments={getHourSegments({ start, end }, portableSchedule?.free ?? [], occupied.map(booking => ({
-                                  start: +booking.startTime, end: +booking.endTime, ended: Boolean(booking.actualEndTime),
-                                })), now)}
+                                segments={getHourSegments({ start, end }, portableSchedule?.free ?? [], occupied, now)}
                                 selected={selected}
-                                cards={cardBookings.map(booking => renderBookingCard(booking, {
-                                  condensed: stacked || fragments.length > 0,
-                                  stacked,
-                                  desktopSummary: true,
-                                }))}
+                                occupied={occupied.length > 0}
+                                cards={cardBookings.map(interval => {
+                                  const firstHour = Math.floor((interval.start - gridStart) / HOUR_MS) + hours[0];
+                                  const lastHour = Math.ceil((interval.end - gridStart) / HOUR_MS) + hours[0] - 1;
+                                  const hasFreeLane = portableSchedule?.fragments.some(fragment =>
+                                    fragment.hour >= firstHour && fragment.hour <= lastHour && needsPortableFragmentLane(fragment)) ?? false;
+                                  return {
+                                    id: interval.booking.id,
+                                    interval,
+                                    hasFreeLane,
+                                    content: renderBookingCard(interval.booking, {
+                                      condensed: occupied.length > 1 || fragments.length > 0,
+                                      portableTimeline: true,
+                                    }),
+                                  };
+                                })}
                                 onPointerDown={(event, fragment) => timelineDrag.beginDrag(event, room.id, fragment.end)}
                                 onToggle={(fragment, button, pressed) => {
                                   togglePortableSlot(room.id, fragment);
