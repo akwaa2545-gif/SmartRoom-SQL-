@@ -17,14 +17,14 @@ body {
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: theme('colors.corporate.canvas');
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: theme('colors.corporate.line');
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: theme('colors.corporate.input');
 }
 @keyframes itRgbGlow {
   0%   { box-shadow: 0 0 8px 2px #00f5ff, 0 0 22px 5px #00f5ff88, 0 0 50px 10px #00f5ff33; outline-color: #00f5ff; }
@@ -605,8 +605,8 @@ body {
   transform: translateX(1.5rem);
 }
 .timeline-booking-panel :is(input, select):focus {
-  border-color: #64748b;
-  --tw-ring-color: #64748b;
+  border-color: theme('colors.brand.600');
+  --tw-ring-color: theme('colors.brand.600');
 }
 .timeline-floating-field {
   --timeline-field-height: 2.75rem;
@@ -617,6 +617,8 @@ body {
   height: var(--timeline-field-height);
   min-width: 0;
   background-color: #fff;
+  border-color: theme('colors.corporate.input');
+  color: theme('colors.corporate.ink');
 }
 .timeline-floating-field > input {
   display: block;
@@ -628,8 +630,8 @@ body {
   left: 0.5rem;
   max-width: calc(100% - 1.25rem);
   padding: 0 0.25rem;
-  color: #475569;
-  font-size: 0.75rem;
+  color: theme('colors.corporate.muted');
+  font-size: 0.8125rem;
   font-weight: 600;
   line-height: 1rem;
   overflow-wrap: anywhere;
@@ -645,15 +647,15 @@ body {
   font-size: 0.6875rem;
 }
 .timeline-floating-field:has(> :is(input, .timeline-department-trigger):focus) > .timeline-floating-label {
-  color: #b54e2e;
+  color: theme('colors.brand.700');
 }
 .timeline-booking-panel .timeline-floating-field > :is(input, .timeline-department-trigger):focus {
-  border-color: #e5673e;
-  --tw-ring-color: #e5673e;
+  border-color: theme('colors.brand.600');
+  --tw-ring-color: theme('colors.brand.600');
 }
 .timeline-department-option:is(:hover, [data-active="true"], [aria-selected="true"]) {
-  background-color: #fff2ec;
-  color: #b54e2e;
+  background-color: theme('colors.brand.100');
+  color: theme('colors.brand.700');
 }
 @media (prefers-reduced-motion: reduce) {
   .timeline-floating-field > .timeline-floating-label {
@@ -665,9 +667,64 @@ body {
   transform: translateX(0);
 }
 @media (min-width: 1024px) {
-  .timeline-booking-dock {
+  main.dashboard-timeline-main {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    padding: 0.5rem 1rem;
+    overflow: hidden;
+  }
+  .dashboard-timeline-layout,
+  .dashboard-timeline-view {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .dashboard-timeline-view {
+    gap: 0.5rem;
+  }
+  .timeline-workspace {
+    flex: 1;
+    min-height: 0;
+  }
+  .timeline-workspace .timeline-grid-scroll {
+    min-height: 0;
+    overflow: auto;
+  }
+  .timeline-grid-scroll .timeline-grid-table {
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+  .timeline-grid-table:has(tbody > tr) {
+    height: 100%;
+  }
+  .timeline-grid-table tbody > tr {
+    height: 6.25rem;
+  }
+  .timeline-grid-heading {
     position: sticky;
-    top: 1rem;
+    top: 0;
+    z-index: 20;
+  }
+  .timeline-grid-heading th {
+    border-bottom: 1px solid theme('colors.corporate.line');
+  }
+  .timeline-grid-table tbody tr + tr > td {
+    border-top: 1px solid theme('colors.corporate.line');
+  }
+  .timeline-grid-table .timeline-slot-surface,
+  td.timeline-grid-slot > :is(.booking-card, button) {
+    position: absolute;
+    inset: 1px 2px;
+    width: calc(100% - 4px);
+    height: calc(100% - 2px);
+  }
+  .timeline-slot-partial button {
+    min-height: 1.5rem;
+  }
+  .timeline-booking-dock {
+    position: relative;
     z-index: 20;
     display: block;
     flex: none;
@@ -676,14 +733,18 @@ body {
   .timeline-booking-dock[data-open="true"] {
     width: 23rem;
     margin-top: 0;
-    margin-left: 1rem;
+    margin-left: 0.75rem;
+  }
+  .timeline-booking-clip {
+    height: 100%;
   }
   .timeline-booking-panel {
     width: 23rem;
-    max-height: calc(100dvh - 2rem);
+    height: 100%;
   }
   .timeline-booking-body {
     overflow-y: auto;
+    overscroll-behavior-y: contain;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -716,8 +777,10 @@ body {
 td.timeline-grid-slot {
   padding: 0.125rem;
 }
-td.timeline-grid-slot > :is(.booking-card, button) {
-  height: 6.5rem;
+@media (max-width: 1023px) {
+  td.timeline-grid-slot > :is(.booking-card, button) {
+    height: 6.5rem;
+  }
 }
 @media (max-width: 640px) {
   .timeline-grid-table {

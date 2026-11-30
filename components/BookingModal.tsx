@@ -544,7 +544,7 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
                                 </button>
                                 <button
                                     type="submit"
-                                    className="flex-1 px-4 py-2.5 bg-brand-500 text-white rounded-lg hover:bg-brand-600 transition-colors font-semibold shadow-sm"
+                                    className="flex-1 px-4 py-2.5 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition-colors font-semibold shadow-sm"
                                 >
                                     {t.confirm}
                                 </button>

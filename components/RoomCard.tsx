@@ -224,7 +224,7 @@ const RoomCard: React.FC<RoomCardProps> = ({
 
         <button
           onClick={() => onBook(room)}
-          className="mt-6 w-full flex items-center justify-center space-x-2 bg-brand-500 hover:bg-brand-600 text-white py-2.5 rounded-lg transition-colors font-medium border border-transparent shadow-sm"
+          className="mt-6 w-full flex items-center justify-center space-x-2 bg-brand-600 hover:bg-brand-700 text-white py-2.5 rounded-lg transition-colors font-medium border border-transparent shadow-sm"
         >
           <CalendarPlus className="w-4 h-4" />
           <span>{t.bookRoom}</span>

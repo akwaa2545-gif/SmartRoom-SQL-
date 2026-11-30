@@ -18,7 +18,7 @@ const segmentStyles: Record<Segment['kind'], string> = {
   booked: 'bg-sky-400',
   ended: 'bg-sky-200',
   elapsed: 'bg-slate-200',
-  available: 'bg-emerald-400',
+  available: 'bg-availability-border',
   unavailable: 'bg-slate-400',
 };
 
@@ -55,9 +55,9 @@ export default function PortableTimelineCell({
   const emptyLabel = segments.every(segment => segment.kind === segments[0]?.kind) && segments[0] ? labels[segments[0].kind] : null;
 
   return (
-    <td className="relative border-r border-cyan-50 timeline-grid-slot">
-      <div className="flex h-[6.5rem] min-w-0 flex-col gap-0.5 rounded-md border border-slate-100 bg-slate-50/60 p-0.5">
-        <div className="relative flex h-2 shrink-0 overflow-hidden rounded-sm bg-slate-200">
+    <td className="relative border-r border-corporate-line timeline-grid-slot">
+      <div className="timeline-slot-surface flex h-[6.5rem] min-w-0 flex-col gap-0.5 rounded-md border border-corporate-line bg-corporate-canvas p-0.5">
+        <div className="relative flex h-2 shrink-0 overflow-hidden rounded-sm bg-corporate-header lg:h-1.5">
           {segments.map(segment => (
             <span key={segment.start} role="img" aria-label={`${labels[segment.kind]} · ${formatPortableInterval(segment, language)}`}
               title={`${labels[segment.kind]} · ${formatPortableInterval(segment, language)}`}
@@ -71,7 +71,7 @@ export default function PortableTimelineCell({
         </div>
         {cards.length > 0 && <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-0.5 overflow-y-auto">{cards}</div>}
         {fragments.length > 0 && (
-          <div className={`flex min-w-0 gap-0.5 overflow-x-auto px-px py-px ${cards.length ? 'shrink-0' : 'flex-1'}`}>
+          <div className={`flex min-w-0 gap-0.5 overflow-x-auto px-px py-px ${cards.length ? 'timeline-slot-partial shrink-0' : 'flex-1'}`}>
             {fragments.map(fragment => {
               const pressed = selected.some(item => item.end === fragment.end && (item.bookNow || item.start === fragment.start));
               const interval = formatPortableInterval(fragment, language);
@@ -83,8 +83,8 @@ export default function PortableTimelineCell({
                   onClick={event => onToggle(fragment, event.currentTarget, pressed)}
                   style={{ flexGrow: fragment.end - fragment.start }}
                   className={`min-h-7 min-w-8 basis-0 touch-manipulation select-none truncate rounded border px-1 text-center text-[10px] font-semibold focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-600 disabled:opacity-60 ${pressed
-                    ? 'border-brand-700 bg-brand-500 text-white'
-                    : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'}`}>
+                    ? 'border-brand-700 bg-brand-500 text-corporate-ink'
+                    : 'border-availability-border bg-availability-surface text-availability-ink hover:bg-availability-hover'}`}>
                   {isWholeFree ? labels.available : interval}
                 </button>
               );
@@ -92,7 +92,7 @@ export default function PortableTimelineCell({
           </div>
         )}
         {cards.length === 0 && fragments.length === 0 && emptyLabel &&
-          <p className="flex flex-1 items-center justify-center text-[10px] font-medium text-slate-500">{emptyLabel}</p>}
+          <p className="flex flex-1 items-center justify-center text-[10px] font-semibold text-corporate-muted">{emptyLabel}</p>}
       </div>
     </td>
   );

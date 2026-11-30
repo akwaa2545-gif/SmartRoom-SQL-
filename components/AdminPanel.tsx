@@ -2454,7 +2454,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
         {loginErrorMessage && <p className="text-red-500 text-sm text-center bg-red-50 p-2 rounded-lg font-medium">{loginErrorMessage}</p>}
         <button
           type="submit"
-          className="w-full bg-brand-500 text-white py-2.5 rounded-xl font-bold hover:bg-brand-600 transition-colors shadow-sm hover:shadow flex items-center justify-center"
+          className="w-full bg-brand-600 text-white py-2.5 rounded-xl font-bold hover:bg-brand-700 transition-colors shadow-sm hover:shadow flex items-center justify-center"
         >
           <LogIn className="w-4 h-4 mr-2" />
           {t.signIn}
@@ -3781,7 +3781,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 </select>
               </div>
               <div className="flex items-end">
-                <button type="button" disabled={isSavingMascot} onClick={handleSaveMascotAssignment} className="inline-flex w-full items-center justify-center rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-brand-600 disabled:cursor-wait disabled:opacity-60">
+                <button type="button" disabled={isSavingMascot} onClick={handleSaveMascotAssignment} className="inline-flex w-full items-center justify-center rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-brand-700 disabled:cursor-wait disabled:opacity-60">
                   <Save className="mr-2 h-4 w-4" />{isSavingMascot ? uiText(language, 'Saving...', 'Saving...', '保存中…', '儲存中…', '保存中…') : uiText(language, 'Assign mascot', 'Assign mascot', 'マスコットを割り当てる', '指派吉祥物', '分配吉祥物')}
                 </button>
               </div>
@@ -3855,7 +3855,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                   <RefreshCw className={`w-4 h-4 mr-1.5 ${isAnnouncementLoading ? 'animate-spin' : ''}`} />
                   {uiText(language, 'Refresh', 'Refresh', '更新', '重新整理', '刷新')}
                 </button>
-                <button type="button" onClick={() => { setAnnouncementForm(createDefaultAnnouncementForm()); setAnnouncementFormErrors({}); }} className="inline-flex items-center justify-center px-3 py-2 rounded-lg bg-brand-500 text-white hover:bg-brand-600 text-xs font-bold">
+                <button type="button" onClick={() => { setAnnouncementForm(createDefaultAnnouncementForm()); setAnnouncementFormErrors({}); }} className="inline-flex items-center justify-center px-3 py-2 rounded-lg bg-brand-600 text-white hover:bg-brand-700 text-xs font-bold">
                   <Plus className="w-4 h-4 mr-1.5" />
                   {uiText(language, 'New', 'New', '新規', '新增', '新建')}
                 </button>
@@ -3969,7 +3969,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-3 pt-2">
-                  <button type="submit" disabled={isSavingAnnouncement} className="inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-brand-500 text-white hover:bg-brand-600 transition-colors font-bold disabled:opacity-60 disabled:cursor-wait">{isSavingAnnouncement ? <RefreshCw className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}{announcementForm.id ? uiText(language, 'Save changes', 'Save changes', '変更を保存', '儲存變更', '保存更改') : uiText(language, 'Create announcement', 'Create announcement', 'お知らせを作成', '建立公告', '创建公告')}</button>
+                  <button type="submit" disabled={isSavingAnnouncement} className="inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-brand-600 text-white hover:bg-brand-700 transition-colors font-bold disabled:opacity-60 disabled:cursor-wait">{isSavingAnnouncement ? <RefreshCw className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}{announcementForm.id ? uiText(language, 'Save changes', 'Save changes', '変更を保存', '儲存變更', '保存更改') : uiText(language, 'Create announcement', 'Create announcement', 'お知らせを作成', '建立公告', '创建公告')}</button>
                   <button type="button" onClick={() => setAnnouncementPreview(announcementForm)} className="inline-flex items-center justify-center px-4 py-2.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors font-bold"><Eye className="w-4 h-4 mr-2" />{uiText(language, 'Preview', 'Preview', 'プレビュー', '預覽', '预览')}</button>
                 </div>
               </form>
@@ -4142,7 +4142,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               <button
                 type="submit"
                 disabled={isSendingInternalTestEmail}
-                className="inline-flex items-center justify-center px-4 py-2 bg-brand-500 text-white rounded-lg hover:bg-brand-600 transition-colors font-bold disabled:opacity-60 disabled:cursor-wait"
+                className="inline-flex items-center justify-center px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition-colors font-bold disabled:opacity-60 disabled:cursor-wait"
               >
                 {isSendingInternalTestEmail ? (
                   <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
@@ -4184,7 +4184,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               <button
                 type="submit"
                 disabled={isForceSendingBookingEmail || !forceEmailBookingId}
-                className="inline-flex items-center justify-center px-4 py-2 bg-brand-500 text-white rounded-lg hover:bg-brand-600 transition-colors font-bold disabled:opacity-60 disabled:cursor-wait"
+                className="inline-flex items-center justify-center px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition-colors font-bold disabled:opacity-60 disabled:cursor-wait"
               >
                 {isForceSendingBookingEmail ? (
                   <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
@@ -4375,7 +4375,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
             <h2 className="font-bold text-slate-800">{t.roomMgmtTab}</h2>
             <button
               onClick={openAddRoomModal}
-              className="flex items-center space-x-2 bg-brand-500 text-white px-3 py-2 rounded-lg text-sm font-semibold hover:bg-brand-600 transition-colors shadow-sm"
+              className="flex items-center space-x-2 bg-brand-600 text-white px-3 py-2 rounded-lg text-sm font-semibold hover:bg-brand-700 transition-colors shadow-sm"
             >
               <Plus className="w-4 h-4" />
               <span>{t.addRoom}</span>
@@ -4477,7 +4477,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 setNewUserFormErrors({ password: '', employeeId: '', phone: '' });
                 setIsUserModalOpen(true);
               }}
-              className="flex items-center space-x-2 bg-brand-500 text-white px-3 py-2 rounded-lg text-sm font-semibold hover:bg-brand-600 transition-colors shadow-sm"
+              className="flex items-center space-x-2 bg-brand-600 text-white px-3 py-2 rounded-lg text-sm font-semibold hover:bg-brand-700 transition-colors shadow-sm"
             >
               <Plus className="w-4 h-4" />
               <span>{t.addAdmin}</span>
@@ -4799,7 +4799,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 px-4 py-2 bg-brand-500 text-white rounded-lg hover:bg-brand-600 transition-colors font-bold flex justify-center items-center"
+                  className="flex-1 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition-colors font-bold flex justify-center items-center"
                 >
                   <Save className="w-4 h-4 mr-2" />
                   {t.saveRoom}
@@ -4997,7 +4997,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 <button
                   type="submit"
                   disabled={isPortable && isSavingAdminUser}
-                  className="flex-1 px-4 py-2 bg-brand-500 text-white rounded-lg hover:bg-brand-600 transition-colors font-bold"
+                  className="flex-1 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition-colors font-bold"
                 >
                   {t.createAdminUser}
                 </button>

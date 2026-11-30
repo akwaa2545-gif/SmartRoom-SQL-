@@ -291,7 +291,7 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
                 type="button"
                 disabled={!canVerify || state.status === 'submitting'}
                 onClick={() => verifyBooking(booking)}
-                className="mt-5 w-full rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
+                className="mt-5 w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
               >
                 {state.status === 'submitting'
                   ? (uiText(language, 'Verifying...', 'กำลังยืนยัน...', '確認中…', '驗證中…', '验证中…'))
@@ -331,7 +331,7 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
         <button
           type="button"
           onClick={goHome}
-          className="mt-6 w-full rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600"
+          className="mt-6 w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-700"
         >
           {uiText(language, 'Back to TOKIN Smart Room', 'กลับหน้าแรก', 'TOKIN Smart Room に戻る', '返回 TOKIN Smart Room', '返回 TOKIN Smart Room')}
         </button>

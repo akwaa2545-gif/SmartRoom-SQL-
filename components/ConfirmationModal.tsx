@@ -105,7 +105,7 @@ const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
             className={`px-5 py-2 text-white rounded-xl text-sm font-bold shadow-md hover:shadow transition-all cursor-pointer ${
               isDanger 
                 ? 'bg-red-500 hover:bg-red-650 shadow-red-100' 
-                : 'bg-brand-500 hover:bg-brand-600 shadow-brand-100'
+                : 'bg-brand-600 hover:bg-brand-700 shadow-brand-100'
             }`}
           >
             {confirmText}
