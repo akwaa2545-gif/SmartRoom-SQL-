@@ -47,9 +47,6 @@ body {
   85%  { border-color: #00ff44; }
   100% { border-color: #00f5ff; }
 }
-.booking-card-status {
-  visibility: hidden;
-}
 .booking-card-expansion {
   display: grid;
   grid-template-rows: 0fr;
@@ -58,10 +55,13 @@ body {
   overflow-wrap: anywhere;
   transition: grid-template-rows 200ms ease, opacity 200ms ease, visibility 200ms step-end;
 }
+.booking-card[data-details-open="true"] > .booking-card-expansion {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition-timing-function: ease, ease, step-start;
+}
 @media (hover: hover) {
-  .booking-card:hover .booking-card-status {
-    visibility: visible;
-  }
   .booking-card:hover > .booking-card-expansion {
     grid-template-rows: 1fr;
     opacity: 1;

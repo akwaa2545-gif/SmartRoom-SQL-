@@ -176,10 +176,10 @@ interface AdminPanelProps {
   onSaveMascotAssignment?: (email: string, mascotId: MascotId | null) => Promise<void>;
 }
 
-type AdminBookingDisplayState = 'pending' | 'waitForVerify' | 'verified' | 'roomInUse' | 'used' | 'confirmed' | 'rejected' | 'noCheckIn';
+type AdminBookingDisplayState = 'pending' | 'waitForVerify' | 'verified' | 'roomInUse' | 'used' | 'confirmed' | 'rejected' | 'cancelled' | 'noCheckIn';
 type EmailHistoryVerificationStatus = 'pendingSend' | 'waitForVerify' | 'notVerified' | 'verified' | 'na';
 type AdminTab = 'bookings' | 'rooms' | 'users' | 'sessions' | 'analytics' | 'emails' | 'tools' | 'announcements' | 'mascots';
-type TransactionStatusFilter = 'all' | 'upcoming' | 'used' | 'cancelled';
+type TransactionStatusFilter = 'all' | 'upcoming' | 'used' | 'cancelled' | 'rejected';
 type InternalBookingTarget = 'single' | 'all';
 type InternalBookingStatus = BookingStatus.CONFIRMED | BookingStatus.VERIFIED | BookingStatus.NO_SHOW;
 type InternalAdminToolName = 'send_test_email' | 'update_booking_verify_status' | 'force_send_booking_email' | 'scan_booking_data_repair' | 'apply_booking_data_repair';
@@ -1346,6 +1346,8 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     );
   };
 
+  const cancelledLabel = uiText(language, 'Cancelled', 'ยกเลิกแล้ว', 'キャンセル済み', '已取消', '已取消');
+
   const bookingMatchesTransactionFilters = (booking: Booking) => {
     if (transactionDateFilter && getDateInputValue(booking.startTime) !== transactionDateFilter) {
       return false;
@@ -1354,7 +1356,10 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       return false;
     }
     if (transactionStatusFilter === 'cancelled') {
-      return booking.status === BookingStatus.REJECTED;
+      return booking.status === BookingStatus.REJECTED && (!isPortable || booking.cancelledByOwner === true);
+    }
+    if (transactionStatusFilter === 'rejected') {
+      return booking.status === BookingStatus.REJECTED && !booking.cancelledByOwner;
     }
     if (transactionStatusFilter === 'used') {
       return booking.status === BookingStatus.VERIFIED || Boolean(booking.actualStartTime);
@@ -1675,14 +1680,15 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     if (!isPortable) return getLegacyAdminBookingDisplayState(booking);
     if (booking.status === BookingStatus.PENDING) return 'pending';
     if (booking.status === BookingStatus.VERIFIED) return 'verified';
-    if (booking.status === BookingStatus.REJECTED) return 'rejected';
+    if (booking.status === BookingStatus.REJECTED) return booking.cancelledByOwner ? 'cancelled' : 'rejected';
     if (booking.status === BookingStatus.NO_SHOW || String(booking.status) === 'MISSED_CHECK_IN') return 'noCheckIn';
     return 'confirmed';
   };
 
   const getAdminBookingStatusLabel = (booking: Booking) => {
-    if (isPortable) return getPortableBookingStatusLabel(booking.status, language);
     const state = getAdminBookingDisplayState(booking);
+    if (state === 'cancelled') return cancelledLabel;
+    if (isPortable) return getPortableBookingStatusLabel(booking.status, language);
     if (state === 'pending') return t.pendingApproval;
     if (state === 'waitForVerify') return t.waitForVerify;
     if (state === 'verified') return t.verified;
@@ -1696,6 +1702,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   const getAdminBookingStatusClass = (state: AdminBookingDisplayState, department?: string) => {
     if (state === 'pending') return 'bg-orange-100 text-orange-700';
     if (state === 'rejected') return 'bg-red-100 text-red-700';
+    if (state === 'cancelled') return 'bg-slate-100 text-slate-700';
     if (state === 'noCheckIn') return 'bg-rose-100 text-rose-805 ring-1 ring-rose-200';
 
     const departmentBadgeClass = department ? getBookingDepartmentBadgeClass(department) : '';
@@ -2815,7 +2822,8 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                   <option value="all">{uiText(language, 'All statuses', 'ทุกสถานะ', 'すべてのステータス', '所有狀態', '所有状态')}</option>
                   <option value="upcoming">{uiText(language, 'Upcoming', 'กำลังจะมาถึง', '今後の予約', '即將開始', '即将开始')}</option>
                   <option value="used">{uiText(language, 'Used', 'ใช้งานแล้ว', '利用済み', '已使用', '已使用')}</option>
-                  <option value="cancelled">{uiText(language, 'Cancelled', 'ยกเลิกแล้ว', 'キャンセル済み', '已取消', '已取消')}</option>
+                  <option value="cancelled">{cancelledLabel}</option>
+                  {isPortable && <option value="rejected">{t.rejected}</option>}
                 </select>
                 <input
                   aria-label={uiText(language, 'Filter booking transactions by scheduled date', 'Filter booking transactions by scheduled date', '予約を利用日で絞り込む', '依預約使用日期篩選紀錄', '按预订使用日期筛选记录')}

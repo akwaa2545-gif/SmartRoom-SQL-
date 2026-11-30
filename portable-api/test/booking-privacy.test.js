@@ -41,6 +41,15 @@ test("owners keep their saved details and action version, and admins get only op
   }
 });
 
+test("only admins see a recorded owner cancellation on a rejected booking", () => {
+  const cancelled = { ...booking, status: "REJECTED", cancelledByOwner: true };
+  assert.equal(projectBooking(cancelled, { admin: true }).cancelledByOwner, true);
+  assert.equal(projectBooking(cancelled, { owner: true }).cancelledByOwner, undefined);
+  assert.equal(projectBooking(cancelled).cancelledByOwner, undefined);
+  assert.equal(projectBooking({ ...cancelled, cancelledByOwner: false }, { admin: true }).cancelledByOwner, undefined);
+  assert.equal(projectBooking({ ...cancelled, status: "CONFIRMED" }, { admin: true }).cancelledByOwner, undefined);
+});
+
 test("mascot assignment results use booking IDs and contain no mailboxes", () => {
   assert.deepEqual(matchBookingMascots([
     { Id: "synthetic-booking", Email: " Fixture@EXAMPLE.TEST " },

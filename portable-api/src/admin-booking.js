@@ -1,7 +1,7 @@
 const { lockBookingRoom, assertBookingSlotAvailable } = require("./booking-creation");
 const { bookingMinimums, parseReservationTime, readBookingClock, roomSchedule,
   assertBookingRoomSchedule, assertBookingInterval } = require("./booking-availability");
-const { encodeBookingVersion } = require("./booking-management");
+const { encodeBookingVersion, ownerCancellationColumn } = require("./booking-management");
 const { bookingIsNotDeleted } = require("./booking-deletion");
 const {
   ApiError, assertBookingId, assertYageoEmail, currentBangkokDayStart,
@@ -136,7 +136,7 @@ function createSqlAdminBookingService({ sql, pool, yageoDomain, lockBooking, min
           VerificationTokenCreatedAt = CASE WHEN @refreshReminder = 1 THEN NULL ELSE VerificationTokenCreatedAt END,
           VerificationTokenExpiresAt = CASE WHEN @refreshReminder = 1 THEN NULL ELSE VerificationTokenExpiresAt END
           WHERE Id = @bookingId;
-          SELECT * FROM dbo.Bookings WHERE Id = @bookingId;`);
+          SELECT b.*, ${ownerCancellationColumn} FROM dbo.Bookings AS b WHERE b.Id = @bookingId;`);
       const saved = updated.recordset[0];
       if (refreshReminder) await updateReminder(sql, transaction, bookingId, scheduledAt);
       if (scheduleChanged) {

@@ -1,7 +1,7 @@
 import React, { useCallback, useId, useRef, useState } from 'react';
 import { UserRound } from 'lucide-react';
 import { getBookingDepartmentClass } from '../bookingVisualStyles';
-import { formatTimeRange, TRANSLATIONS, type Language } from '../translations';
+import { formatTimeRange, TRANSLATIONS, uiText, type Language } from '../translations';
 import type { Booking } from '../types';
 import type { BookingDisplayState } from '../utils/bookingStatus';
 import BookingCardDetails from './BookingCardDetails';
@@ -17,8 +17,8 @@ interface BookingCardProps {
   className?: string;
   organizerAdornment?: React.ReactNode;
   mascot?: React.ReactNode;
-  ownerLabel?: string;
   ownerAction?: React.ReactNode;
+  condensed?: boolean;
 }
 
 const statusColors: Record<BookingDisplayState, string> = {
@@ -33,80 +33,103 @@ const statusColors: Record<BookingDisplayState, string> = {
 };
 
 export default function BookingCard({
-  booking, language, status, statusLabel, statusTooltip, showTime = false, className = '', organizerAdornment, mascot, ownerLabel, ownerAction,
+  booking, language, status, statusLabel, statusTooltip, showTime = false, className = '', organizerAdornment, mascot, ownerAction, condensed = false,
 }: BookingCardProps) {
   const [hoverAnchor, setHoverAnchor] = useState<HTMLDivElement | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
-  const dismiss = useCallback(() => setHoverAnchor(null), []);
+  const dismiss = useCallback(() => {
+    setHoverAnchor(null);
+    setDetailsOpen(false);
+  }, []);
   const title = booking.title || '-';
   const organizer = booking.organizer || booking.emailDisplayName || '-';
   const departmentClass = getBookingDepartmentClass(booking.department, { context: 'card' });
   const isTimeline = !showTime;
-  const renderStatusBadge = (fullText = false) => {
-    const compact = isTimeline && !fullText;
-    return (
-      <span title={statusTooltip ? `${statusLabel}\n${statusTooltip}` : statusLabel} className={`inline-flex min-w-0 max-w-full items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-left font-semibold ${compact ? 'text-[10px]' : 'text-[9px]'} ${statusColors[status]}`}>
+  const hasDetailsTrigger = Boolean(ownerAction || condensed);
+  const canShowPopover = (card: HTMLElement) => hasDetailsTrigger || hasTruncatedBookingText(card);
+  const detailsLabel = uiText(language, 'Booking details', 'รายละเอียดการจอง', '予約の詳細', '預約詳細資料', '预订详情');
+  const renderStatusBadge = () => (
+      <span title={statusTooltip ? `${statusLabel}\n${statusTooltip}` : statusLabel} className={`booking-card-status inline-flex max-w-full items-center gap-1 rounded-full border px-1.5 text-[9px] font-semibold leading-3 ${statusColors[status]}`}>
         <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
-        <span className={fullText ? undefined : 'min-w-0 truncate'}><span className="sr-only">{TRANSLATIONS[language].bookingStatus} </span>{statusLabel}</span>
+        <span className="min-w-0"><span className="sr-only">{TRANSLATIONS[language].bookingStatus} </span>{statusLabel}</span>
       </span>
-    );
+  );
+  const titleClass = `block min-w-0 flex-1 truncate text-left font-bold ${isTimeline ? 'text-[13px] leading-[14px]' : 'text-xs'}`;
+  const toggleDetails = () => {
+    if (detailsOpen) {
+      dismiss();
+      return;
+    }
+    setDetailsOpen(true);
+    if (isTimeline) setHoverAnchor(cardRef.current);
   };
 
   return (
     <>
       <div
-        aria-describedby={isTimeline && hoverAnchor ? panelId : undefined}
+        ref={cardRef}
+        tabIndex={isTimeline && !hasDetailsTrigger ? 0 : undefined}
+        aria-describedby={isTimeline && hoverAnchor && !hasDetailsTrigger ? panelId : undefined}
+        data-details-open={showTime && detailsOpen ? 'true' : undefined}
+        onFocus={isTimeline && !hasDetailsTrigger ? event => {
+          if (canShowPopover(event.currentTarget)) setHoverAnchor(event.currentTarget);
+        } : undefined}
+        onBlur={isTimeline && !hasDetailsTrigger ? dismiss : undefined}
         onPointerEnter={isTimeline ? event => {
-          if (event.pointerType !== 'touch' && event.buttons === 0 && hasTruncatedBookingText(event.currentTarget)) {
+          if (event.pointerType !== 'touch' && event.buttons === 0 && canShowPopover(event.currentTarget)) {
             setHoverAnchor(event.currentTarget);
           }
         } : undefined}
         onPointerLeave={showTime ? undefined : event => {
-          if (!(event.relatedTarget instanceof Node && panelRef.current?.contains(event.relatedTarget))) dismiss();
+          if (!detailsOpen && !panelRef.current?.contains(document.activeElement) &&
+              !(event.relatedTarget instanceof Node && panelRef.current?.contains(event.relatedTarget))) dismiss();
         }}
-        onPointerCancel={showTime ? undefined : dismiss}
-        onPointerDown={showTime ? undefined : dismiss}
-        className={`booking-card relative min-w-0 rounded-lg border border-solid border-l-[3px] py-1.5 text-left leading-tight ${isTimeline ? 'overflow-hidden px-2.5' : 'px-2'} ${departmentClass} ${className}`}
+        className={`booking-card relative flex min-w-0 flex-col rounded-lg border border-solid border-l-[3px] text-left leading-tight ${isTimeline ? 'flex-1 overflow-hidden px-2 py-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600' : 'px-2 py-1.5'} ${departmentClass} ${className}`}
       >
         <div className="flex min-w-0 items-baseline gap-2">
-          <p className={`min-w-0 flex-1 truncate font-bold ${isTimeline ? 'text-[13px] leading-4' : 'text-xs'}`} title={title}>{title}</p>
+          {hasDetailsTrigger ? (
+            <button ref={triggerRef} type="button" title={title} aria-expanded={isTimeline ? Boolean(hoverAnchor) : detailsOpen}
+              aria-haspopup={isTimeline ? 'dialog' : undefined}
+              aria-controls={isTimeline && !hoverAnchor ? undefined : panelId}
+              className={`${titleClass} rounded-sm hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600`}
+              onClick={event => { event.stopPropagation(); toggleDetails(); }}>
+              <span className="sr-only">{detailsLabel}: </span>{title}
+            </button>
+          ) : <p className={titleClass} title={title}>{title}</p>}
           {showTime && (
             <span className="shrink-0 whitespace-nowrap text-[10px] font-medium tabular-nums text-slate-600">
               {formatTimeRange(booking.startTime, booking.endTime, language)}
             </span>
           )}
         </div>
-        <div className="mt-0.5 flex min-w-0 items-baseline gap-1.5">
-          <div className={`flex min-w-0 flex-1 items-center gap-1 font-medium ${isTimeline ? 'text-xs leading-4' : 'text-[11px]'}`}>
+        <div className="mt-px flex min-w-0 items-center gap-1.5 text-[11px] font-medium leading-3">
             <UserRound aria-hidden="true" className="h-3 w-3 shrink-0 text-slate-500" />
             <p className="min-w-0 truncate" title={organizer}>{organizer}</p>
             {organizerAdornment && <span className="shrink-0">{organizerAdornment}</span>}
-          </div>
-          {ownerLabel && (
-            <span className="shrink-0 self-center whitespace-nowrap rounded-full bg-slate-900/5 px-1.5 py-0.5 text-[9px] font-semibold text-slate-700">
-              {ownerLabel}
-            </span>
-          )}
-          {showTime && (
-            <div className="booking-card-status flex min-w-0 max-w-[55%] justify-end">
-              {renderStatusBadge()}
-            </div>
-          )}
-          {ownerAction}
         </div>
-        {isTimeline && (
-          <div className="mt-1">
-            <BookingCardDetails booking={booking} language={language} statusBadge={renderStatusBadge()} compact />
+        {isTimeline && !condensed && (
+          <div className="mt-px">
+            <BookingCardDetails booking={booking} language={language} compact />
           </div>
         )}
         {showTime && (
-          <div className="booking-card-expansion">
-            <div className="min-h-0 overflow-hidden [&>*]:pt-1.5">
-              <BookingCardDetails booking={booking} language={language} mascot={mascot} />
+          <div id={panelId} className="booking-card-expansion" onKeyDown={event => {
+            if (event.key === 'Escape') { dismiss(); triggerRef.current?.focus(); }
+          }}>
+            <div className="min-h-0 overflow-hidden">
+              <div className="grid gap-1.5 pt-1.5">
+                <BookingCardDetails booking={booking} language={language} />
+                {mascot && <div>{mascot}</div>}
+                {ownerAction && <div onFocus={() => setDetailsOpen(true)}>{ownerAction}</div>}
+              </div>
             </div>
           </div>
         )}
+        <div className="mt-auto flex justify-end pt-px">{renderStatusBadge()}</div>
       </div>
       {isTimeline && hoverAnchor && (
         <BookingCardPopover
@@ -114,6 +137,10 @@ export default function BookingCard({
           panelRef={panelRef}
           id={panelId}
           departmentClass={departmentClass}
+          pinned={detailsOpen}
+          interactive={hasDetailsTrigger}
+          triggerRef={triggerRef}
+          label={detailsLabel}
           onDismiss={dismiss}
           children={(
             <div className="space-y-1.5">
@@ -121,7 +148,12 @@ export default function BookingCard({
                 <p className="text-xs font-bold">{title}</p>
                 <p className="mt-0.5 text-[11px] font-medium">{organizer}</p>
               </div>
-              <BookingCardDetails booking={booking} language={language} mascot={mascot} statusBadge={renderStatusBadge(true)} />
+              <BookingCardDetails booking={booking} language={language} />
+              <div className="flex flex-wrap items-end gap-1.5">
+                {ownerAction}
+                {mascot}
+                <div className="ml-auto">{renderStatusBadge()}</div>
+              </div>
             </div>
           )}
         />

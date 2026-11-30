@@ -88,6 +88,7 @@ export interface PortableBooking {
   canCancel?: boolean;
   bookingVersion?: string;
   adminEditVersion?: string;
+  cancelledByOwner?: boolean;
   verificationEmailNextRetryAt?: string;
   verificationEmailLastAttemptAt?: string;
   verificationEmailFailedAt?: string;

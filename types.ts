@@ -70,6 +70,7 @@ export interface Booking {
   canCancel?: boolean;
   bookingVersion?: string;
   adminEditVersion?: string;
+  cancelledByOwner?: boolean;
   deskNumber?: string;
   createdAt?: any;
   actualStartTime?: Date;

@@ -12,7 +12,7 @@ const { createHealthResponse } = require("./health");
 const { createSqlBookingService } = require("./booking-creation");
 const { projectBooking, matchBookingMascots } = require("./booking-privacy");
 const { bookingMinimums } = require("./booking-availability");
-const { createSqlBookingManagementService, encodeBookingVersion } = require("./booking-management");
+const { createSqlBookingManagementService, encodeBookingVersion, ownerCancellationColumn } = require("./booking-management");
 const { createNotificationQueueClaims } = require("./notification-queue");
 const { createLocalBookingNotificationQueue } = require("./local-booking-notification-queue");
 const { createLocalTeamsCallbackFromEnvironment } = require("./local-teams-callback");
@@ -602,6 +602,7 @@ function sqlBookingAvailabilityForClient(record, admin = false) {
     verificationWindowOpenedAt: record.VerificationWindowOpenedAt,
     verificationWindowClosedAt: record.VerificationWindowClosedAt,
     bookingVersion: encodeBookingVersion(record.BookingVersion),
+    cancelledByOwner: record.CancelledByOwner === true,
   }, { owner: record.IsOwner === true, admin });
 }
 
@@ -645,7 +646,7 @@ async function listSqlBookings(from, end, requesterUid, { admin = false } = {}) 
       VerificationEmailStatus, VerificationEmailScheduledAt,
       VerificationWindowOpenedAt, VerificationWindowClosedAt, BookingVersion,
       CONVERT(bit, CASE WHEN CreatedByUid COLLATE Latin1_General_100_BIN2 = @requesterUid
-        AND DATALENGTH(CreatedByUid) = DATALENGTH(@requesterUid) THEN 1 ELSE 0 END) AS IsOwner
+        AND DATALENGTH(CreatedByUid) = DATALENGTH(@requesterUid) THEN 1 ELSE 0 END) AS IsOwner${admin ? `, ${ownerCancellationColumn}` : ""}
     FROM dbo.Bookings AS b
     WHERE ${bookingIsNotDeleted("b.Id")}
       AND (@from IS NULL OR EndTime >= @from)

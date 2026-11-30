@@ -110,4 +110,9 @@ function createSqlBookingManagementService({ sql, pool, lockBooking }) {
   };
 }
 
-module.exports = { createSqlBookingManagementService, encodeBookingVersion };
+const ownerCancellationColumn = `CONVERT(bit, CASE WHEN b.Status = N'REJECTED' AND EXISTS (
+  SELECT 1 FROM dbo.BookingManagementActions AS action
+  WHERE action.BookingId = b.Id AND action.Action = N'cancel'
+) THEN 1 ELSE 0 END) AS CancelledByOwner`;
+
+module.exports = { createSqlBookingManagementService, encodeBookingVersion, ownerCancellationColumn };

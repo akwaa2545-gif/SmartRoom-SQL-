@@ -38,6 +38,7 @@ function projectBooking(booking, { owner = false, admin = false } = {}) {
     notificationEligibility: booking.notificationEligibility,
     ...(owner && { bookingVersion: booking.bookingVersion }),
     ...(admin && { adminEditVersion: booking.bookingVersion }),
+    ...(admin && booking.status === "REJECTED" && booking.cancelledByOwner === true && { cancelledByOwner: true }),
   };
 }
 

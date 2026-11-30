@@ -546,16 +546,15 @@ const Dashboard: React.FC<DashboardProps> = ({
       <button
         type="button"
         onClick={event => { event.stopPropagation(); onCancelBooking(booking, action); }}
-        className="relative inline-flex h-5 w-6 shrink-0 touch-manipulation items-center justify-center self-center rounded-md border border-rose-200 bg-white/70 text-rose-700 after:absolute after:-inset-y-1 after:inset-x-0 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rose-500"
-        aria-label={label}
-        title={label}
+        className="inline-flex max-w-full touch-manipulation items-center gap-1.5 rounded-md border border-rose-200 bg-white/90 px-2 py-1 text-left text-[11px] font-semibold text-rose-700 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rose-500"
       >
-        <Icon aria-hidden="true" className="h-3.5 w-3.5" />
+        <Icon aria-hidden="true" className="h-3 w-3 shrink-0" />
+        {label}
       </button>
     );
   };
 
-  const renderBookingCard = (booking: Booking, showTime = false) => {
+  const renderBookingCard = (booking: Booking, showTime = false, condensed = false) => {
     const state = getBookingDisplayState(booking);
     const rank = getBookingLeaderboardRank(booking);
     const honor = getLeaderboardHonorInfo(rank, language);
@@ -570,9 +569,7 @@ const Dashboard: React.FC<DashboardProps> = ({
           statusLabel={getBookingDisplayLabel(booking)}
           statusTooltip={!isPortable && (state === 'waitForVerify' || state === 'roomInUse' || state === 'noCheckIn') ? checkInWindowTooltip : undefined}
           showTime={showTime}
-          ownerLabel={isPortable && booking.canCancel
-            ? uiText(language, 'Your Booking', 'การจองของคุณ', 'あなたの予約', '您的預約', '您的预订')
-            : undefined}
+          condensed={condensed}
           ownerAction={renderOwnerAction(booking)}
           className={honor?.frameClass}
           organizerAdornment={honor && <span title={honor.shortTitle + ' #' + rank}>{honor.icon}</span>}
@@ -2066,18 +2063,20 @@ const Dashboard: React.FC<DashboardProps> = ({
                               const end = start + HOUR_MS;
                               const now = portableSchedule?.now ?? +liveTime;
                               const occupied = portableBookings.filter(booking => +booking.startTime < end && +booking.endTime > start);
+                              const cardBookings = occupied.filter(booking => +booking.startTime >= start || hour === BOOKING_START_HOUR);
+                              const fragments = portableSchedule?.fragments.filter(fragment => fragment.hour === hour) ?? [];
+                              const condensedCards = fragments.length > 0 || cardBookings.length > 1;
                               const selected = dragPreview?.roomId === room.id
                                 ? resolveFragments(room.id, dragPreview.hours)
                                 : !dragPreview && timelineRoom?.id === room.id ? timelineSelection?.fragments ?? [] : [];
                               return <React.Fragment key={hour}><PortableTimelineCell
                                 roomName={room.name} slot={{ start, end }} language={language} disabled={isSubmitting}
-                                fragments={portableSchedule?.fragments.filter(fragment => fragment.hour === hour) ?? []}
+                                fragments={fragments}
                                 segments={getHourSegments({ start, end }, portableSchedule?.free ?? [], occupied.map(booking => ({
                                   start: +booking.startTime, end: +booking.endTime, ended: Boolean(booking.actualEndTime),
                                 })), now)}
                                 selected={selected}
-                                cards={occupied.filter(booking => +booking.startTime >= start || hour === BOOKING_START_HOUR)
-                                  .map(booking => renderBookingCard(booking))}
+                                cards={cardBookings.map(booking => renderBookingCard(booking, false, condensedCards))}
                                 onPointerDown={(event, fragment) => timelineDrag.beginDrag(event, room.id, fragment.end)}
                                 onToggle={(fragment, button, pressed) => {
                                   togglePortableSlot(room.id, fragment);
