@@ -39,7 +39,7 @@ import { BookingDisplayState, getBookingDisplayState as getSharedBookingDisplayS
 import { getPortableLeaderboard, isPortableMailApiEnabled, lookupPortableMailbox, PortableLeaderboard, searchPortableMailboxes, type PortableMailboxLookupResponse, type PortableMailboxUser as YageoMailboxUser } from '../utils/portableMailApi';
 import { calculateLeaderboardStats, getLeaderboardHonorInfo } from '../utils/leaderboardStats';
 import { groupBookingHours } from '../utils/bookingRanges';
-import { getPortableBookingStatusLabel } from '../utils/portableBookingPresentation';
+import { getPortableBookingStatusLabel, hasPortableBookingEndedEarly } from '../utils/portableBookingPresentation';
 import { getPortableBookingAction, type PortableBookingAction } from '../utils/portableBookingActions';
 import { getRoomAvailability } from '../utils/roomAvailability';
 import { readVisibleTimeSlotEdges } from '../utils/timelineScroll';
@@ -509,10 +509,13 @@ const Dashboard: React.FC<DashboardProps> = ({
 
   const isNoCheckIn = (b: Booking) => isBookingNoCheckIn(b, liveTime);
 
-  const getBookingDisplayState = (booking: Booking): BookingDisplayState => getSharedBookingDisplayState(booking, liveTime);
+  const getBookingDisplayState = (booking: Booking): BookingDisplayState =>
+    isPortable && hasPortableBookingEndedEarly(booking.status, booking.actualEndTime)
+      ? 'used'
+      : getSharedBookingDisplayState(booking, liveTime);
 
   const getBookingDisplayLabel = (booking: Booking) => {
-    if (isPortable) return getPortableBookingStatusLabel(booking.status, language);
+    if (isPortable) return getPortableBookingStatusLabel(booking.status, language, booking.actualEndTime);
     const state = getBookingDisplayState(booking);
     if (state === 'noCheckIn') return t.cancelledNoVerification;
     if (state === 'pending') return t.pendingApproval;
@@ -554,7 +557,7 @@ const Dashboard: React.FC<DashboardProps> = ({
     );
   };
 
-  const renderBookingCard = (booking: Booking, showTime = false, condensed = false) => {
+  const renderBookingCard = (booking: Booking, { showTime = false, condensed = false, stacked = false } = {}) => {
     const state = getBookingDisplayState(booking);
     const rank = getBookingLeaderboardRank(booking);
     const honor = getLeaderboardHonorInfo(rank, language);
@@ -570,6 +573,7 @@ const Dashboard: React.FC<DashboardProps> = ({
           statusTooltip={!isPortable && (state === 'waitForVerify' || state === 'roomInUse' || state === 'noCheckIn') ? checkInWindowTooltip : undefined}
           showTime={showTime}
           condensed={condensed}
+          stacked={stacked}
           ownerAction={renderOwnerAction(booking)}
           className={honor?.frameClass}
           organizerAdornment={honor && <span title={honor.shortTitle + ' #' + rank}>{honor.icon}</span>}
@@ -1947,7 +1951,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                                       </div>
                                     );
                                   }
-                                  return renderBookingCard(item.data, true);
+                                  return renderBookingCard(item.data, { showTime: true });
                                 })}
                               </div>
                               {sortedItineraryItems.length > 2 && (
@@ -2065,7 +2069,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                               const occupied = portableBookings.filter(booking => +booking.startTime < end && +booking.endTime > start);
                               const cardBookings = occupied.filter(booking => +booking.startTime >= start || hour === BOOKING_START_HOUR);
                               const fragments = portableSchedule?.fragments.filter(fragment => fragment.hour === hour) ?? [];
-                              const condensedCards = fragments.length > 0 || cardBookings.length > 1;
+                              const stacked = cardBookings.length > 1;
                               const selected = dragPreview?.roomId === room.id
                                 ? resolveFragments(room.id, dragPreview.hours)
                                 : !dragPreview && timelineRoom?.id === room.id ? timelineSelection?.fragments ?? [] : [];
@@ -2076,7 +2080,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                                   start: +booking.startTime, end: +booking.endTime, ended: Boolean(booking.actualEndTime),
                                 })), now)}
                                 selected={selected}
-                                cards={cardBookings.map(booking => renderBookingCard(booking, false, condensedCards))}
+                                cards={cardBookings.map(booking => renderBookingCard(booking, { condensed: stacked || fragments.length > 0, stacked }))}
                                 onPointerDown={(event, fragment) => timelineDrag.beginDrag(event, room.id, fragment.end)}
                                 onToggle={(fragment, button, pressed) => {
                                   togglePortableSlot(room.id, fragment);

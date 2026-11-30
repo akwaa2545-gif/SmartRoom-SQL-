@@ -15,7 +15,7 @@ import { getBookingDepartmentBadgeClass, getBookingDepartmentClassForState, getB
 import { MASCOT_OPTIONS, MascotAssignments, MascotId, getMascotOption, normalizeMascotEmail } from '../utils/mascots';
 import MascotIcon from './MascotIcon';
 import LanguageSelect from './LanguageSelect';
-import { getPortableBookingStatusLabel } from '../utils/portableBookingPresentation';
+import { getPortableBookingStatusLabel, hasPortableBookingEndedEarly } from '../utils/portableBookingPresentation';
 
 export const CLOSURE_REASONS = [
   { key: 'Renovation', labelEn: 'Renovation', labelTh: 'ปิดปรับปรุงชั่วคราว' },
@@ -1678,6 +1678,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const getAdminBookingDisplayState = (booking: Booking): AdminBookingDisplayState => {
     if (!isPortable) return getLegacyAdminBookingDisplayState(booking);
+    if (hasPortableBookingEndedEarly(booking.status, booking.actualEndTime)) return 'used';
     if (booking.status === BookingStatus.PENDING) return 'pending';
     if (booking.status === BookingStatus.VERIFIED) return 'verified';
     if (booking.status === BookingStatus.REJECTED) return booking.cancelledByOwner ? 'cancelled' : 'rejected';
@@ -1688,7 +1689,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   const getAdminBookingStatusLabel = (booking: Booking) => {
     const state = getAdminBookingDisplayState(booking);
     if (state === 'cancelled') return cancelledLabel;
-    if (isPortable) return getPortableBookingStatusLabel(booking.status, language);
+    if (isPortable) return getPortableBookingStatusLabel(booking.status, language, booking.actualEndTime);
     if (state === 'pending') return t.pendingApproval;
     if (state === 'waitForVerify') return t.waitForVerify;
     if (state === 'verified') return t.verified;

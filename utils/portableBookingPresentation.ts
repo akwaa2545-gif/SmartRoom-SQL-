@@ -1,6 +1,15 @@
 import { TRANSLATIONS, uiText, type Language } from '../translations';
 
-export function getPortableBookingStatusLabel(status: string | undefined, language: Language) {
+export function hasPortableBookingEndedEarly(status: string | undefined, actualEndTime?: Date) {
+  return (status === 'CONFIRMED' || status === 'VERIFIED') && actualEndTime instanceof Date && Number.isFinite(+actualEndTime);
+}
+
+export function getPortableBookingEndedLabel(language: Language) {
+  return uiText(language, 'Ended', 'สิ้นสุดแล้ว', '終了済み', '已結束', '已结束');
+}
+
+export function getPortableBookingStatusLabel(status: string | undefined, language: Language, actualEndTime?: Date) {
+  if (hasPortableBookingEndedEarly(status, actualEndTime)) return getPortableBookingEndedLabel(language);
   const t = TRANSLATIONS[language];
   switch (status) {
     case 'CONFIRMED': return t.confirmed;

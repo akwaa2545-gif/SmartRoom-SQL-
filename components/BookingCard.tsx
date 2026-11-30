@@ -19,6 +19,7 @@ interface BookingCardProps {
   mascot?: React.ReactNode;
   ownerAction?: React.ReactNode;
   condensed?: boolean;
+  stacked?: boolean;
 }
 
 const statusColors: Record<BookingDisplayState, string> = {
@@ -33,7 +34,7 @@ const statusColors: Record<BookingDisplayState, string> = {
 };
 
 export default function BookingCard({
-  booking, language, status, statusLabel, statusTooltip, showTime = false, className = '', organizerAdornment, mascot, ownerAction, condensed = false,
+  booking, language, status, statusLabel, statusTooltip, showTime = false, className = '', organizerAdornment, mascot, ownerAction, condensed = false, stacked = false,
 }: BookingCardProps) {
   const [hoverAnchor, setHoverAnchor] = useState<HTMLDivElement | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -52,13 +53,13 @@ export default function BookingCard({
   const hasDetailsTrigger = Boolean(ownerAction || condensed);
   const canShowPopover = (card: HTMLElement) => hasDetailsTrigger || hasTruncatedBookingText(card);
   const detailsLabel = uiText(language, 'Booking details', 'รายละเอียดการจอง', '予約の詳細', '預約詳細資料', '预订详情');
-  const renderStatusBadge = () => (
-      <span title={statusTooltip ? `${statusLabel}\n${statusTooltip}` : statusLabel} className={`booking-card-status inline-flex max-w-full items-center gap-1 rounded-full border px-1.5 text-[9px] font-semibold leading-3 ${statusColors[status]}`}>
+  const renderStatusBadge = (compact = false) => (
+      <span title={statusTooltip ? `${statusLabel}\n${statusTooltip}` : statusLabel} className={`booking-card-status inline-flex max-w-full shrink-0 items-center gap-1 rounded-full border px-1.5 text-[9px] font-semibold ${compact ? 'leading-[11px]' : 'leading-3'} ${statusColors[status]}`}>
         <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
         <span className="min-w-0"><span className="sr-only">{TRANSLATIONS[language].bookingStatus} </span>{statusLabel}</span>
       </span>
   );
-  const titleClass = `block min-w-0 flex-1 truncate text-left font-bold ${isTimeline ? 'text-[13px] leading-[14px]' : 'text-xs'}`;
+  const titleClass = `block min-w-0 flex-1 truncate text-left font-bold ${stacked ? 'text-[11px] leading-3' : isTimeline ? 'text-[13px] leading-[14px]' : 'text-xs'}`;
   const toggleDetails = () => {
     if (detailsOpen) {
       dismiss();
@@ -88,7 +89,7 @@ export default function BookingCard({
           if (!detailsOpen && !panelRef.current?.contains(document.activeElement) &&
               !(event.relatedTarget instanceof Node && panelRef.current?.contains(event.relatedTarget))) dismiss();
         }}
-        className={`booking-card relative flex min-w-0 flex-col rounded-lg border border-solid border-l-[3px] text-left leading-tight ${isTimeline ? 'flex-1 overflow-hidden px-2 py-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600' : 'px-2 py-1.5'} ${departmentClass} ${className}`}
+        className={`booking-card relative flex min-w-0 flex-col rounded-lg border border-solid border-l-[3px] px-2 text-left leading-tight ${isTimeline ? 'shrink-0 grow overflow-hidden focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600' : 'py-1.5'} ${isTimeline && !stacked ? 'py-0.5' : ''} ${departmentClass} ${className}`}
       >
         <div className="flex min-w-0 items-baseline gap-2">
           {hasDetailsTrigger ? (
@@ -106,10 +107,13 @@ export default function BookingCard({
             </span>
           )}
         </div>
-        <div className="mt-px flex min-w-0 items-center gap-1.5 text-[11px] font-medium leading-3">
+        <div className={`flex min-w-0 items-center gap-1.5 text-[11px] font-medium leading-3 ${stacked ? 'mt-auto' : 'mt-px'}`}>
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <UserRound aria-hidden="true" className="h-3 w-3 shrink-0 text-slate-500" />
             <p className="min-w-0 truncate" title={organizer}>{organizer}</p>
             {organizerAdornment && <span className="shrink-0">{organizerAdornment}</span>}
+          </div>
+          {stacked && renderStatusBadge(true)}
         </div>
         {isTimeline && !condensed && (
           <div className="mt-px">
@@ -129,7 +133,7 @@ export default function BookingCard({
             </div>
           </div>
         )}
-        <div className="mt-auto flex justify-end pt-px">{renderStatusBadge()}</div>
+        {!stacked && <div className="mt-auto flex justify-end pt-px">{renderStatusBadge()}</div>}
       </div>
       {isTimeline && hoverAnchor && (
         <BookingCardPopover

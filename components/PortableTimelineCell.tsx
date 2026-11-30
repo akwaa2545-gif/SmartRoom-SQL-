@@ -1,6 +1,7 @@
 import React, { type PointerEvent, type ReactNode } from 'react';
 import { localeOf, uiText, type Language } from '../translations';
 import { HOUR_MS, type FreeFragment, type Segment, type TimeSpan } from '../utils/portableTimeline';
+import { getPortableBookingEndedLabel } from '../utils/portableBookingPresentation';
 
 export function formatPortableClock(time: number, language: Language) {
   return new Intl.DateTimeFormat(localeOf(language), {
@@ -39,7 +40,7 @@ export default function PortableTimelineCell({
 }: Props) {
   const labels: Record<Segment['kind'], string> = {
     booked: uiText(language, 'Booked', 'จองแล้ว', '予約済み', '已預約', '已预订'),
-    ended: uiText(language, 'Ended', 'สิ้นสุดแล้ว', '終了済み', '已結束', '已结束'),
+    ended: getPortableBookingEndedLabel(language),
     elapsed: uiText(language, 'Passed', 'หมดเวลา', '経過済み', '已過期', '已过期'),
     available: uiText(language, 'Available', 'ว่าง', '空き', '可預約', '可预订'),
     unavailable: uiText(language, 'Unavailable', 'ไม่ว่าง', '予約不可', '無法預約', '无法预订'),

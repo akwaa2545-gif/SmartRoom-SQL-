@@ -440,8 +440,6 @@ const SmartRoomApplication: React.FC = () => {
     () => !isPortableMailApiEnabled(),
   );
 
-  const handlePortableNetworkReady = React.useCallback(() => setPortableNetworkReady(true), []);
-
   // --- DATABASE STATE (Real-time Firestore) ---
   const [rooms, setRooms] = useState<Room[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -626,11 +624,15 @@ const SmartRoomApplication: React.FC = () => {
   const [ownerBookingAction, setOwnerBookingAction] = useState<{ booking: Booking; action: PortableBookingAction } | null>(null);
   const hasDashboardLoadError = roomsStatus === "error" || bookingsStatus === "error";
   const isInitialLoading = roomsStatus === "loading" || bookingsStatus === "loading";
-  const retryDashboardLoad = () => {
+  const retryDashboardLoad = React.useCallback(() => {
     setRoomsStatus("loading");
     setBookingsStatus("loading");
     setDashboardDataAttempt(attempt => attempt + 1);
-  };
+  }, []);
+  const handlePortableNetworkReady = React.useCallback((source: "startup" | "retry") => {
+    setPortableNetworkReady(true);
+    if (source === "retry") retryDashboardLoad();
+  }, [retryDashboardLoad]);
   const [selectedRoomId, setSelectedRoomId] = useState<string>("ALL");
   const [preselectedDate, setPreselectedDate] = useState<string | undefined>(
     undefined,
@@ -2883,6 +2885,7 @@ const SmartRoomApplication: React.FC = () => {
       {termsAccepted === null && (
         <TermsModal
           language={language}
+          isPortable={isPortableMailApiEnabled()}
           setLanguage={setLanguage}
           rooms={effectiveRooms}
           onAccept={handleAcceptTerms}

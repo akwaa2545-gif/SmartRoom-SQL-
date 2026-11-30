@@ -7,7 +7,7 @@ import { isPortableLocalDevelopment } from '../firebase';
 import { requestPortableLocalNetworkAccess } from '../utils/portableMailApi';
 
 interface LocalNetworkAccessGuideProps {
-  onAccessGranted: () => void;
+  onAccessGranted: (source: 'startup' | 'retry') => void;
   language?: Language;
 }
 
@@ -33,7 +33,7 @@ export const LocalNetworkAccessGuide = ({ onAccessGranted, language = 'en' }: Lo
       if (!isMounted) return;
       if (result === 'granted') {
         setStatus('granted');
-        onAccessGranted();
+        onAccessGranted('startup');
         setIsOpen(false);
       } else {
         setStatus('help');
@@ -60,7 +60,7 @@ export const LocalNetworkAccessGuide = ({ onAccessGranted, language = 'en' }: Lo
     const result = await requestPortableLocalNetworkAccess();
     if (result === 'granted') {
       setStatus('granted');
-      onAccessGranted();
+      onAccessGranted('retry');
       setIsOpen(!isPortableLocalDevelopment);
       return;
     }
