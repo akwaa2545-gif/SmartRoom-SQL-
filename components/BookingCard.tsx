@@ -4,6 +4,7 @@ import { getBookingDepartmentClass } from '../bookingVisualStyles';
 import { formatTimeRange, TRANSLATIONS, uiText, type Language } from '../translations';
 import type { Booking } from '../types';
 import type { BookingDisplayState } from '../utils/bookingStatus';
+import { HOUR_MS } from '../utils/portableTimeline';
 import BookingCardDetails from './BookingCardDetails';
 import BookingCardPopover, { hasTruncatedBookingText } from './BookingCardPopover';
 
@@ -20,6 +21,7 @@ interface BookingCardProps {
   ownerAction?: React.ReactNode;
   condensed?: boolean;
   stacked?: boolean;
+  desktopSummary?: boolean;
 }
 
 const statusColors: Record<BookingDisplayState, string> = {
@@ -34,7 +36,7 @@ const statusColors: Record<BookingDisplayState, string> = {
 };
 
 export default function BookingCard({
-  booking, language, status, statusLabel, statusTooltip, showTime = false, className = '', organizerAdornment, mascot, ownerAction, condensed = false, stacked = false,
+  booking, language, status, statusLabel, statusTooltip, showTime = false, className = '', organizerAdornment, mascot, ownerAction, condensed = false, stacked = false, desktopSummary = false,
 }: BookingCardProps) {
   const [hoverAnchor, setHoverAnchor] = useState<HTMLDivElement | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -50,7 +52,9 @@ export default function BookingCard({
   const organizer = booking.organizer || booking.emailDisplayName || '-';
   const departmentClass = getBookingDepartmentClass(booking.department, { context: 'card' });
   const isTimeline = !showTime;
-  const hasDetailsTrigger = Boolean(ownerAction || condensed);
+  const hasDetailsTrigger = Boolean(ownerAction || condensed || desktopSummary);
+  const showSummaryTime = desktopSummary && !stacked &&
+    (+booking.endTime - +booking.startTime !== HOUR_MS || +booking.startTime % HOUR_MS !== 0);
   const canShowPopover = (card: HTMLElement) => hasDetailsTrigger || hasTruncatedBookingText(card);
   const detailsLabel = uiText(language, 'Booking details', 'รายละเอียดการจอง', '予約の詳細', '預約詳細資料', '预订详情');
   const renderStatusBadge = (compact = false) => (
@@ -89,7 +93,7 @@ export default function BookingCard({
           if (!detailsOpen && !panelRef.current?.contains(document.activeElement) &&
               !(event.relatedTarget instanceof Node && panelRef.current?.contains(event.relatedTarget))) dismiss();
         }}
-        className={`booking-card relative flex min-w-0 flex-col rounded-lg border border-solid border-l-[3px] text-left leading-tight ${isTimeline ? 'booking-timeline-card shrink-0 grow overflow-hidden px-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600' : 'px-2 py-1.5'} ${condensed ? 'booking-card-compact' : ''} ${stacked ? 'booking-card-stacked' : isTimeline ? 'py-px' : ''} ${departmentClass} ${className}`}
+        className={`booking-card relative flex min-w-0 flex-col rounded-lg border border-solid border-l-[3px] text-left leading-tight ${isTimeline ? 'booking-timeline-card shrink-0 grow overflow-hidden px-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600' : 'px-2 py-1.5'} ${condensed ? 'booking-card-compact' : ''} ${stacked ? 'booking-card-stacked' : isTimeline ? 'py-px' : ''} ${desktopSummary ? 'booking-card-desktop-summary' : ''} ${departmentClass} ${className}`}
       >
         <div className="booking-card-information flex min-w-0 flex-1 flex-col">
           <div className="booking-info-row booking-info-purpose flex min-w-0 items-center gap-1.5">
@@ -115,8 +119,13 @@ export default function BookingCard({
               <p className="min-w-0 truncate" title={organizer}>{organizer}</p>
               {organizerAdornment && <span className="shrink-0">{organizerAdornment}</span>}
             </div>
-            {stacked && <span className="flex shrink-0 self-end">{renderStatusBadge(true)}</span>}
+            {stacked && <span className="booking-card-stack-badge flex min-w-0 shrink-0 self-end">{renderStatusBadge(true)}</span>}
           </div>
+          {showSummaryTime && (
+            <span className="booking-card-summary-time hidden truncate text-[11px] font-medium tabular-nums">
+              {formatTimeRange(booking.startTime, booking.endTime, language)}
+            </span>
+          )}
           {isTimeline && !stacked && <BookingCardDetails booking={booking} language={language} compact />}
         </div>
         {showTime && (

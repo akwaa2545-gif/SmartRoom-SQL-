@@ -112,6 +112,94 @@ body {
     display: contents;
   }
 }
+@media (min-width: 1024px) {
+  .timeline-workspace-portable {
+    --timeline-light-surface: #f8fbfe;
+    --timeline-light-header: #edf5fc;
+    --timeline-light-line: #d6e4ef;
+  }
+  .timeline-workspace-portable :is(.timeline-grid-scroll, .timeline-booking-panel, .timeline-slot-surface, th, td) {
+    border-color: var(--timeline-light-line);
+  }
+  .timeline-workspace-portable .timeline-grid-heading th {
+    background-color: var(--timeline-light-header);
+  }
+  .timeline-workspace-portable .timeline-slot-surface {
+    background-color: var(--timeline-light-surface);
+  }
+  .timeline-workspace-portable .timeline-slot-track {
+    background-color: var(--timeline-light-header);
+  }
+  .timeline-workspace-portable [data-segment="available"] {
+    background-color: theme('colors.emerald.500');
+  }
+  .timeline-workspace-portable [data-segment="booked"] {
+    background-color: theme('colors.sky.600');
+  }
+  .timeline-workspace-portable [data-segment="elapsed"] {
+    background-color: theme('colors.slate.300');
+  }
+  .timeline-workspace-portable button[data-timeline-fragment][aria-pressed="false"] {
+    background-color: color-mix(in srgb, theme('colors.availability.surface') 64%, white);
+  }
+  .timeline-workspace-portable button[data-timeline-fragment][aria-pressed="false"]:hover:not(:disabled) {
+    background-color: theme('colors.availability.surface');
+  }
+  .timeline-workspace-portable :is(button[data-timeline-fragment][aria-pressed="true"], .timeline-booking-panel header) {
+    background-image: linear-gradient(145deg, #ffffff33, transparent);
+  }
+  .timeline-workspace-portable .timeline-booking-panel :is(.timeline-booking-summary, footer) {
+    background-color: var(--timeline-light-surface);
+    border-color: var(--timeline-light-line);
+  }
+  .booking-card-desktop-summary {
+    padding: 0.1875rem 0.4375rem;
+    background-image: linear-gradient(#ffffffb8, #ffffffb8);
+  }
+  .booking-card-desktop-summary .booking-card-information {
+    justify-content: center;
+    gap: 0.125rem;
+  }
+  .booking-card-desktop-summary .booking-info-purpose {
+    flex: none;
+    padding: 0;
+    background: none;
+  }
+  .booking-card-desktop-summary .booking-info-purpose button {
+    line-height: 1rem;
+  }
+  .booking-card-desktop-summary :is(.booking-info-purpose > svg, .booking-card-organizer, .booking-card-inline-details) {
+    display: none;
+  }
+  .booking-card-desktop-summary .booking-card-summary-time {
+    display: block;
+    line-height: 0.875rem;
+  }
+  .timeline-booking-stack:has(> .booking-card-desktop-summary.booking-card-stacked) {
+    gap: 0.1875rem;
+  }
+  .booking-card-desktop-summary.booking-card-stacked {
+    flex: 0 0 auto;
+    min-height: 1.5rem;
+    padding-block: 0;
+  }
+  .booking-card-desktop-summary.booking-card-stacked .booking-card-information {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.375rem;
+  }
+  .booking-card-desktop-summary.booking-card-stacked .booking-card-organizer {
+    display: contents;
+  }
+  .booking-card-desktop-summary.booking-card-stacked .booking-card-organizer > .booking-info-row {
+    display: none;
+  }
+  .booking-card-desktop-summary .booking-card-stack-badge {
+    align-self: center;
+    white-space: nowrap;
+  }
+}
 @keyframes booking-card-popover-in {
   from { opacity: 0; }
   to { opacity: 1; }

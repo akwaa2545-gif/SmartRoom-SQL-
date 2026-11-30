@@ -59,9 +59,9 @@ export default function PortableTimelineCell({
   return (
     <td className="relative border-r border-corporate-line timeline-grid-slot">
       <div className={`timeline-slot-surface flex h-[6.5rem] min-w-0 flex-col gap-0.5 rounded-md border border-corporate-line p-0.5 ${emptyLabel === labels.elapsed ? 'bg-corporate-header' : 'bg-corporate-canvas'}`}>
-        <div className="relative flex h-2 shrink-0 overflow-hidden rounded-sm bg-corporate-header lg:h-1.5">
+        <div className="timeline-slot-track relative flex h-2 shrink-0 overflow-hidden rounded-sm bg-corporate-header lg:h-1.5">
           {segments.map(segment => (
-            <span key={segment.start} role="img" aria-label={`${labels[segment.kind]} · ${formatPortableInterval(segment, language)}`}
+            <span key={segment.start} data-segment={segment.kind} role="img" aria-label={`${labels[segment.kind]} · ${formatPortableInterval(segment, language)}`}
               title={`${labels[segment.kind]} · ${formatPortableInterval(segment, language)}`}
               className={`h-full shrink-0 ${segmentStyles[segment.kind]}`}
               style={{ width: percent(segment.end - segment.start) }} />

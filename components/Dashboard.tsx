@@ -558,7 +558,7 @@ const Dashboard: React.FC<DashboardProps> = ({
     );
   };
 
-  const renderBookingCard = (booking: Booking, { showTime = false, condensed = false, stacked = false } = {}) => {
+  const renderBookingCard = (booking: Booking, { showTime = false, condensed = false, stacked = false, desktopSummary = false } = {}) => {
     const state = getBookingDisplayState(booking);
     const rank = getBookingLeaderboardRank(booking);
     const honor = getLeaderboardHonorInfo(rank, language);
@@ -575,6 +575,7 @@ const Dashboard: React.FC<DashboardProps> = ({
           showTime={showTime}
           condensed={condensed}
           stacked={stacked}
+          desktopSummary={desktopSummary}
           ownerAction={renderOwnerAction(booking)}
           className={honor?.frameClass}
           organizerAdornment={honor && <span title={honor.shortTitle + ' #' + rank}>{honor.icon}</span>}
@@ -1995,7 +1996,7 @@ const Dashboard: React.FC<DashboardProps> = ({
 
           {/* Subview 2: Timeline Grid Heatmap */}
           {dashboardActiveView === 'timeline' && (
-            <div className="timeline-workspace flex min-w-0 flex-col lg:flex-row">
+            <div className={`timeline-workspace flex min-w-0 flex-col lg:flex-row ${isPortable ? 'timeline-workspace-portable' : ''}`}>
               <div
                 ref={timelineGridScrollRef}
                 className="timeline-grid-scroll min-w-0 w-full lg:flex-1 overflow-x-auto bg-white rounded-xl shadow-sm border border-corporate-line"
@@ -2081,7 +2082,11 @@ const Dashboard: React.FC<DashboardProps> = ({
                                   start: +booking.startTime, end: +booking.endTime, ended: Boolean(booking.actualEndTime),
                                 })), now)}
                                 selected={selected}
-                                cards={cardBookings.map(booking => renderBookingCard(booking, { condensed: stacked || fragments.length > 0, stacked }))}
+                                cards={cardBookings.map(booking => renderBookingCard(booking, {
+                                  condensed: stacked || fragments.length > 0,
+                                  stacked,
+                                  desktopSummary: true,
+                                }))}
                                 onPointerDown={(event, fragment) => timelineDrag.beginDrag(event, room.id, fragment.end)}
                                 onToggle={(fragment, button, pressed) => {
                                   togglePortableSlot(room.id, fragment);
@@ -2191,7 +2196,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                     </header>
                     <div className="timeline-booking-body min-h-0 flex-1">
                       {displayedTimelinePanelDetails && (
-                        <section aria-label={t.bookingSummary} className="border-b border-corporate-line bg-corporate-canvas px-4 py-2.5">
+                        <section aria-label={t.bookingSummary} className="timeline-booking-summary border-b border-corporate-line bg-corporate-canvas px-4 py-2.5">
                           <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 text-sm text-slate-900">
                             <div>
                               <dt className="text-[11px] font-semibold text-slate-600">{t.room}</dt>
