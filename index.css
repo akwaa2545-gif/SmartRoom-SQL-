@@ -936,7 +936,7 @@ body {
     overscroll-behavior-y: contain;
   }
   .timeline-booking-panel .timeline-booking-room-photo {
-    height: clamp(3.5rem, 10dvh, 5.5rem);
+    height: clamp(8rem, 20dvh, 11rem);
   }
   .timeline-booking-panel .timeline-floating-field {
     --timeline-field-height: 2.5rem;
