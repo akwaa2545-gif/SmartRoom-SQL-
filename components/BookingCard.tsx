@@ -65,8 +65,10 @@ export default function BookingCard({
   const surfaceClass = isTimeline ? getBookingDepartmentClass(booking.department, { context: 'timelineCard' }) : departmentClass;
   const badgeClass = (isTimeline ? timelineStatusColors : statusColors)[status];
   const hasDetailsTrigger = isTimeline || Boolean(ownerAction || condensed);
-  const showSummaryTime = portableTimeline &&
-    (+booking.endTime - +booking.startTime !== HOUR_MS || +booking.startTime % HOUR_MS !== 0);
+  const bookingDuration = +booking.endTime - +booking.startTime;
+  const showDetailsOnHover = isTimeline && bookingDuration < 2 * HOUR_MS;
+  const popoverAnchor = detailsOpen || showDetailsOnHover ? hoverAnchor : null;
+  const showSummaryTime = portableTimeline && (bookingDuration !== HOUR_MS || +booking.startTime % HOUR_MS !== 0);
   const detailsLabel = uiText(language, 'Booking details', 'รายละเอียดการจอง', '予約の詳細', '預約詳細資料', '预订详情');
   const renderStatusBadge = () => (
       <span title={statusTooltip ? `${statusLabel}\n${statusTooltip}` : statusLabel} className={`booking-card-status inline-flex max-w-full shrink-0 items-center gap-1 rounded-full border px-1.5 text-[9px] font-semibold leading-3 ${badgeClass}`}>
@@ -89,7 +91,7 @@ export default function BookingCard({
       <div
         ref={cardRef}
         data-details-open={showTime && detailsOpen ? 'true' : undefined}
-        onPointerEnter={isTimeline ? event => {
+        onPointerEnter={showDetailsOnHover ? event => {
           if (event.pointerType !== 'touch' && event.buttons === 0) {
             setHoverAnchor(event.currentTarget);
           }
@@ -104,9 +106,9 @@ export default function BookingCard({
           <div className="booking-info-row booking-info-purpose flex min-w-0 items-center gap-1.5">
             <FileText aria-hidden="true" className="h-3 w-3 shrink-0 opacity-75" />
             {hasDetailsTrigger ? (
-              <button ref={triggerRef} type="button" title={title} aria-expanded={isTimeline ? Boolean(hoverAnchor) : detailsOpen}
+              <button ref={triggerRef} type="button" title={title} aria-expanded={isTimeline ? Boolean(popoverAnchor) : detailsOpen}
                 aria-haspopup={isTimeline ? 'dialog' : undefined}
-                aria-controls={isTimeline && !hoverAnchor ? undefined : panelId}
+                aria-controls={isTimeline && !popoverAnchor ? undefined : panelId}
                 className={`${titleClass} rounded-sm hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600`}
                 onClick={event => { event.stopPropagation(); toggleDetails(); }}>
                 <span className="sr-only">{detailsLabel}: </span>{title}
@@ -147,9 +149,9 @@ export default function BookingCard({
         )}
         {showTime && <div className="mt-auto flex justify-end">{renderStatusBadge()}</div>}
       </div>
-      {isTimeline && hoverAnchor && (
+      {isTimeline && popoverAnchor && (
         <BookingCardPopover
-          anchor={hoverAnchor}
+          anchor={popoverAnchor}
           panelRef={panelRef}
           id={panelId}
           departmentClass={departmentClass}
