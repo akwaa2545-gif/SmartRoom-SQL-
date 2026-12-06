@@ -6,7 +6,7 @@ import type { Booking } from '../types';
 import type { BookingDisplayState } from '../utils/bookingStatus';
 import { HOUR_MS } from '../utils/portableTimeline';
 import BookingCardDetails from './BookingCardDetails';
-import BookingCardPopover, { hasTruncatedBookingText } from './BookingCardPopover';
+import BookingCardPopover from './BookingCardPopover';
 
 interface BookingCardProps {
   booking: Booking;
@@ -64,15 +64,14 @@ export default function BookingCard({
   const isTimeline = !showTime;
   const surfaceClass = isTimeline ? getBookingDepartmentClass(booking.department, { context: 'timelineCard' }) : departmentClass;
   const badgeClass = (isTimeline ? timelineStatusColors : statusColors)[status];
-  const hasDetailsTrigger = Boolean(ownerAction || condensed || portableTimeline);
+  const hasDetailsTrigger = isTimeline || Boolean(ownerAction || condensed);
   const showSummaryTime = portableTimeline &&
     (+booking.endTime - +booking.startTime !== HOUR_MS || +booking.startTime % HOUR_MS !== 0);
-  const canShowPopover = (card: HTMLElement) => hasDetailsTrigger || hasTruncatedBookingText(card);
   const detailsLabel = uiText(language, 'Booking details', 'รายละเอียดการจอง', '予約の詳細', '預約詳細資料', '预订详情');
   const renderStatusBadge = () => (
       <span title={statusTooltip ? `${statusLabel}\n${statusTooltip}` : statusLabel} className={`booking-card-status inline-flex max-w-full shrink-0 items-center gap-1 rounded-full border px-1.5 text-[9px] font-semibold leading-3 ${badgeClass}`}>
         <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
-        <span className="booking-card-status-label min-w-0"><span className="sr-only">{TRANSLATIONS[language].bookingStatus} </span>{statusLabel}</span>
+        <span className="min-w-0"><span className="sr-only">{TRANSLATIONS[language].bookingStatus} </span>{statusLabel}</span>
       </span>
   );
   const titleClass = `block min-w-0 flex-1 truncate text-left font-bold ${isTimeline ? 'text-xs leading-3' : 'text-xs'}`;
@@ -89,15 +88,9 @@ export default function BookingCard({
     <>
       <div
         ref={cardRef}
-        tabIndex={isTimeline && !hasDetailsTrigger ? 0 : undefined}
-        aria-describedby={isTimeline && hoverAnchor && !hasDetailsTrigger ? panelId : undefined}
         data-details-open={showTime && detailsOpen ? 'true' : undefined}
-        onFocus={isTimeline && !hasDetailsTrigger ? event => {
-          if (canShowPopover(event.currentTarget)) setHoverAnchor(event.currentTarget);
-        } : undefined}
-        onBlur={isTimeline && !hasDetailsTrigger ? dismiss : undefined}
         onPointerEnter={isTimeline ? event => {
-          if (event.pointerType !== 'touch' && event.buttons === 0 && canShowPopover(event.currentTarget)) {
+          if (event.pointerType !== 'touch' && event.buttons === 0) {
             setHoverAnchor(event.currentTarget);
           }
         } : undefined}
@@ -152,7 +145,7 @@ export default function BookingCard({
             </div>
           </div>
         )}
-        <div className="mt-auto flex justify-end">{renderStatusBadge()}</div>
+        {showTime && <div className="mt-auto flex justify-end">{renderStatusBadge()}</div>}
       </div>
       {isTimeline && hoverAnchor && (
         <BookingCardPopover
@@ -161,7 +154,6 @@ export default function BookingCard({
           id={panelId}
           departmentClass={departmentClass}
           pinned={detailsOpen}
-          interactive={hasDetailsTrigger}
           triggerRef={triggerRef}
           label={detailsLabel}
           onDismiss={dismiss}

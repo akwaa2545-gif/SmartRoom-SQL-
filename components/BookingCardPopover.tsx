@@ -1,25 +1,19 @@
 import React, { useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 
-export function hasTruncatedBookingText(card: HTMLElement): boolean {
-  return Array.from(card.querySelectorAll<HTMLElement>('.truncate'))
-    .some(field => field.clientWidth > 0 && field.scrollWidth > field.clientWidth);
-}
-
 interface BookingCardPopoverProps {
   anchor: HTMLDivElement;
   panelRef: React.RefObject<HTMLDivElement | null>;
   id: string;
   departmentClass: string;
   pinned: boolean;
-  interactive: boolean;
   triggerRef: React.RefObject<HTMLButtonElement | null>;
   label: string;
   onDismiss: () => void;
   children: React.ReactNode;
 }
 
-export default function BookingCardPopover({ anchor, panelRef, id, departmentClass, pinned, interactive, triggerRef, label, onDismiss, children }: BookingCardPopoverProps) {
+export default function BookingCardPopover({ anchor, panelRef, id, departmentClass, pinned, triggerRef, label, onDismiss, children }: BookingCardPopoverProps) {
   useLayoutEffect(() => {
     if (pinned) {
       const panel = panelRef.current;
@@ -32,10 +26,6 @@ export default function BookingCardPopover({ anchor, panelRef, id, departmentCla
     if (!panel) return;
 
     const positionPanel = () => {
-      if (!interactive && !hasTruncatedBookingText(anchor)) {
-        onDismiss();
-        return;
-      }
       const rect = anchor.getBoundingClientRect();
       const margin = 8;
       const viewportWidth = document.documentElement.clientWidth;
@@ -78,15 +68,15 @@ export default function BookingCardPopover({ anchor, panelRef, id, departmentCla
       window.removeEventListener('keydown', dismissOnEscape);
       window.removeEventListener('pointerdown', dismissOnOutsidePress);
     };
-  }, [anchor, panelRef, interactive, triggerRef, onDismiss]);
+  }, [anchor, panelRef, triggerRef, onDismiss]);
 
   return createPortal(
     <div
       ref={panelRef}
       id={id}
-      role={interactive ? 'dialog' : 'tooltip'}
-      aria-label={interactive ? label : undefined}
-      tabIndex={interactive ? -1 : undefined}
+      role="dialog"
+      aria-label={label}
+      tabIndex={-1}
       onKeyDown={pinned ? event => {
         if (event.key !== 'Tab') return;
         event.preventDefault();
