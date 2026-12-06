@@ -805,7 +805,7 @@ body {
 .timeline-floating-field > :is(input, .timeline-department-trigger) {
   height: var(--timeline-field-height);
   min-width: 0;
-  background-color: theme('colors.corporate.field');
+  background-color: white;
   border-color: theme('colors.corporate.input');
   color: theme('colors.corporate.ink');
 }
@@ -832,7 +832,7 @@ body {
 }
 .timeline-floating-field:has(> :is(input, .timeline-department-trigger):is(:focus, [data-filled="true"], :-webkit-autofill)) > .timeline-floating-label {
   top: 0;
-  background-color: theme('colors.corporate.field');
+  background-color: white;
   font-size: 0.6875rem;
 }
 .timeline-floating-field:has(> :is(input, .timeline-department-trigger):focus) > .timeline-floating-label {
@@ -938,7 +938,7 @@ body {
   .timeline-booking-panel .timeline-booking-room-photo {
     height: clamp(3.5rem, 10dvh, 5.5rem);
   }
-  .timeline-workspace-portable .timeline-floating-field {
+  .timeline-booking-panel .timeline-floating-field {
     --timeline-field-height: 2.5rem;
     --timeline-field-label-size: 0.75rem;
   }

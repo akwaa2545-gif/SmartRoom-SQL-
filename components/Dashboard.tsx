@@ -99,6 +99,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   portableAvailabilityRevision = 0,
 }) => {
   const t = TRANSLATIONS[language];
+  const employeeIdRequirement = uiText(language, 'Employee ID must be exactly 7 digits', 'กรุณากรอกรหัสพนักงานเป็นตัวเลข 7 หลัก', '社員番号は7桁の数字で入力してください。', '員工編號須為 7 位數字。', '员工编号须为 7 位数字。');
   const isPortable = isPortableMailApiEnabled();
   const getAssignedMascot = (booking: Booking) => {
     if (isPortable) return Object.hasOwn(mascotAssignments, booking.id) ? mascotAssignments[booking.id] : undefined;
@@ -1109,7 +1110,7 @@ const Dashboard: React.FC<DashboardProps> = ({
     }
 
     if (!/^\d{7}$/.test(employeeId.trim())) {
-      setBookingError(uiText(language, 'Employee ID must be exactly 7 digits', 'กรุณากรอกรหัสพนักงานเป็นตัวเลข 7 หลัก', "社員番号は7桁の数字で入力してください。", "員工編號須為 7 位數字。", "员工编号须为 7 位数字。"));
+      setBookingError(employeeIdRequirement);
       return;
     }
 
@@ -1248,9 +1249,7 @@ const Dashboard: React.FC<DashboardProps> = ({
       id={isTimelineBooking ? 'timeline-booking-form' : undefined}
       onSubmit={handleInlineSubmit}
       noValidate
-      className={isTimelineBooking
-        ? `flex flex-col px-4 ${isPortable ? 'gap-2.5 py-2.5' : 'gap-3 py-3'}`
-        : 'flex flex-col space-y-4 p-6'}
+      className={isTimelineBooking ? 'flex flex-col gap-2.5 px-4 py-3' : 'flex flex-col space-y-4 p-6'}
     >
       {/* Selected Time Info */}
       {!isTimelineBooking && (
@@ -1329,18 +1328,22 @@ const Dashboard: React.FC<DashboardProps> = ({
 
       <div className="order-5 grid grid-cols-2 gap-3">
         <div className={floatingFieldClass}>
-          {renderFieldLabel('employee-id', uiText(language, 'Employee ID (7 digits)', 'รหัสพนักงาน (ตัวเลข 7 หลัก)', "社員番号（7桁）", "員工編號（7 位）", "员工编号（7 位）"))}
+          {renderFieldLabel('employee-id', isTimelineBooking
+            ? uiText(language, 'Employee ID', 'รหัสพนักงาน', '社員番号', '員工編號', '员工编号')
+            : uiText(language, 'Employee ID (7 digits)', 'รหัสพนักงาน (ตัวเลข 7 หลัก)', '社員番号（7桁）', '員工編號（7 位）', '员工编号（7 位）'))}
           <input
             id={fieldId('employee-id')}
             type="text"
             required
             maxLength={7}
+            aria-describedby={isTimelineBooking ? 'timeline-booking-employee-id-requirement' : undefined}
             value={employeeId}
             data-filled={isTimelineBooking ? employeeId !== '' : undefined}
             onChange={(e) => setEmployeeId(e.target.value.replace(/\D/g, ''))}
             placeholder={isTimelineBooking ? undefined : '#######'}
             className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 font-medium text-slate-800"
           />
+          {isTimelineBooking && <span id="timeline-booking-employee-id-requirement" className="sr-only">{employeeIdRequirement}</span>}
         </div>
         <div className={floatingFieldClass}>
           {renderFieldLabel('desk-number', t.deskNumber)}
@@ -2018,23 +2021,23 @@ const Dashboard: React.FC<DashboardProps> = ({
               </div>
               <div className="timeline-booking-dock" data-open={!!timelineRoom} inert={!timelineRoom} aria-hidden={!timelineRoom}>
                 <div className="timeline-booking-clip">
-                  <aside aria-labelledby="timeline-booking-panel-title" className="timeline-booking-panel flex flex-col rounded-xl border border-corporate-line bg-white shadow-surface">
-                    <header className={`flex shrink-0 items-center gap-2.5 rounded-t-[11px] px-4 py-2.5 ${isPortable
-                      ? 'bg-brand-600 text-white'
-                      : 'bg-brand-500 text-corporate-ink'}`}>
+                  <aside aria-labelledby="timeline-booking-panel-title" className="timeline-booking-panel flex flex-col rounded-xl border border-corporate-line bg-white">
+                    <header className="flex shrink-0 items-center gap-2.5 rounded-t-[11px] bg-brand-600 px-4 py-2.5 text-white">
                       <Calendar className="h-5 w-5 shrink-0" aria-hidden="true" />
                       <h3 id="timeline-booking-panel-title" className="text-base font-bold">{t.bookingPanel}</h3>
                     </header>
                     <div className="timeline-booking-body min-h-0 flex-1">
+                      {displayedTimelinePanelDetails?.roomImageUrl && (
+                        <div className="px-4 pt-2.5">
+                          <img
+                            src={displayedTimelinePanelDetails.roomImageUrl}
+                            alt=""
+                            className="timeline-booking-room-photo block h-16 w-full rounded-lg object-cover"
+                          />
+                        </div>
+                      )}
                       {displayedTimelinePanelDetails && (
-                        <section aria-label={t.bookingSummary} className={`timeline-booking-summary border-b border-corporate-line bg-corporate-field px-4 ${isPortable ? 'py-2' : 'py-2.5'}`}>
-                          {isPortable && displayedTimelinePanelDetails.roomImageUrl && (
-                            <img
-                              src={displayedTimelinePanelDetails.roomImageUrl}
-                              alt=""
-                              className="timeline-booking-room-photo mb-2 block h-16 w-full rounded-lg object-cover"
-                            />
-                          )}
+                        <section aria-label={t.bookingSummary} className="timeline-booking-summary mx-4 border-b border-corporate-line py-2.5">
                           <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 text-sm text-slate-900">
                             <div>
                               <dt className="text-[11px] font-semibold text-slate-600">{t.room}</dt>
@@ -2050,8 +2053,8 @@ const Dashboard: React.FC<DashboardProps> = ({
                           <table className="mt-2 w-full border-t border-corporate-line text-xs tabular-nums text-corporate-ink">
                             <thead className="text-[11px] text-slate-600">
                               <tr>
-                                <th scope="col" className="pb-1 pr-3 pt-2 text-left font-semibold">{t.timeSlot}</th>
-                                <th scope="col" className="pb-1 pt-2 text-right font-semibold">{t.bookingDuration}</th>
+                                <th scope="col" className="pb-1 pr-3 pt-1.5 text-left font-semibold">{t.timeSlot}</th>
+                                <th scope="col" className="pb-1 pt-1.5 text-right font-semibold">{t.bookingDuration}</th>
                               </tr>
                             </thead>
                             <tbody className="font-semibold">
@@ -2063,7 +2066,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                               ))}
                             </tbody>
                             {timelineSummaryRanges.length > 1 && (
-                              <tfoot className="border-t border-slate-200 font-bold">
+                              <tfoot className="border-t border-corporate-line font-bold">
                                 <tr>
                                   <th scope="row" className="pr-3 pt-1.5 text-left">{t.totalBookingDuration}</th>
                                   <td className="whitespace-nowrap pt-1.5 text-right">
@@ -2103,10 +2106,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                         form={isTimelineEmailConfirmation ? undefined : 'timeline-booking-form'}
                         disabled={isSubmitting || !!dragPreview || !isTimelineSelectionAvailable}
                         onClick={isTimelineEmailConfirmation ? emailConfirmModal.onConfirm : undefined}
-                        className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2.5 text-xs font-bold text-white disabled:opacity-50 transition-colors ${isTimelineEmailConfirmation
-                          ? 'bg-slate-700 hover:bg-slate-800'
-                          : 'bg-brand-600 hover:bg-brand-700'
-                        }`}
+                        className="flex items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-2 py-2.5 text-xs font-bold text-white transition-colors hover:bg-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:opacity-50"
                       >
                         {isSubmitting ? (
                           <span className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden="true" />
