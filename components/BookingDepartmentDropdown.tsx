@@ -189,7 +189,7 @@ export default function BookingDepartmentDropdown({ id, value, options, onChange
           ref={listRef}
           role="listbox"
           aria-labelledby={`${id}-label`}
-          className="fixed z-[95] box-border w-max overflow-y-auto overscroll-contain rounded-xl border border-corporate-line bg-white p-1 shadow-lg"
+          className="fixed z-[95] box-border w-max overflow-y-auto overscroll-contain rounded-xl border border-corporate-line bg-white p-1 shadow-popover"
         >
           {options.map(({ value: optionValue, label }, index) => (
             <li

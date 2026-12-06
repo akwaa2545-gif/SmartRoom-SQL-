@@ -11,7 +11,7 @@ interface DashboardClockProps {
 
 export function DashboardCurrentTime({ language, dashboardNow, isPortable }: DashboardClockProps) {
   return (
-    <div className="flex shrink-0 select-none items-center space-x-1.5 whitespace-nowrap rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 shadow-xs">
+    <div className="flex shrink-0 select-none items-center space-x-1.5 whitespace-nowrap rounded-xl border border-corporate-line bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600">
       <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
       <span>
         {uiText(language, 'Current Time:', 'เวลาปัจจุบัน:', "現在時刻：", "目前時間：", "当前时间：")} <span className="font-mono font-extrabold text-slate-800 text-xs tracking-wider">{new Date(dashboardNow).toLocaleTimeString(localeOf(language), { hour12: false, ...(isPortable && { timeZone: 'Asia/Bangkok' }) })}</span> {language === 'th' ? 'น.' : ''}
@@ -82,8 +82,8 @@ export default function DashboardToolbar({
             aria-pressed={activeView === view}
             data-booking-focus-fallback={isPortable && activeView === view ? '' : undefined}
             disabled={view === 'status' && isSubmittingBooking}
-            className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold transition-colors sm:whitespace-nowrap sm:px-4 lg:py-1.5 ${activeView === view
-              ? 'border-brand-600 bg-brand-600 text-white shadow-sm'
+            className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 sm:whitespace-nowrap sm:px-4 lg:py-1.5 ${activeView === view
+              ? 'border-transparent bg-brand-600 text-white'
               : 'border-transparent text-corporate-muted hover:bg-white hover:text-corporate-ink'
               }`}
           >
@@ -95,7 +95,7 @@ export default function DashboardToolbar({
 
       <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
         <DashboardCurrentTime language={language} dashboardNow={dashboardNow} isPortable={isPortable} />
-        <div className="relative flex select-none items-center gap-2 rounded-xl border border-corporate-input bg-white px-3 py-1.5 shadow-sm">
+        <div className="relative flex select-none items-center gap-2 rounded-xl border border-corporate-line bg-white px-3 py-1.5">
           <span className="text-xs font-bold text-corporate-muted whitespace-nowrap shrink-0">
             {uiText(language, 'Booking Date:', 'วันที่ต้องการจอง:', "予約日：", "預約日期：", "预订日期：")}
           </span>
@@ -107,7 +107,7 @@ export default function DashboardToolbar({
               aria-expanded={isCalendarOpen}
               disabled={isSubmittingBooking}
               onClick={() => setIsCalendarOpen(!isCalendarOpen)}
-              className="flex items-center gap-2 pl-3 pr-3 py-1.5 bg-brand-50 hover:bg-brand-100 border border-brand-200 rounded-lg text-xs font-bold text-brand-700 transition-all cursor-pointer shadow-2xs"
+              className="flex cursor-pointer items-center gap-2 rounded-lg border border-transparent bg-brand-50 px-3 py-1.5 text-xs font-bold text-brand-700 transition-colors hover:bg-brand-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
             >
               <Calendar className="w-3.5 h-3.5 text-brand-600" />
               <span>
@@ -126,7 +126,7 @@ export default function DashboardToolbar({
 
             {/* Custom Calendar Dropdown */}
             {isCalendarOpen && (
-              <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-xl shadow-xl border border-slate-200 p-4 z-50 animate-in fade-in zoom-in-95 duration-150">
+              <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-xl border border-corporate-line bg-white p-4 shadow-popover animate-in fade-in zoom-in-95 duration-150">
                 {/* Calendar Header */}
                 <div className="flex items-center justify-between mb-3">
                   <button

@@ -1651,7 +1651,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                   <div
                     key={room.id}
                     onClick={() => openRoomTimeline(room.id)}
-                    className="group/room-card bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-xl transition-all duration-300 flex flex-col min-h-[460px] h-auto text-slate-800 cursor-pointer hover:border-brand-300 hover:scale-[1.015] relative"
+                    className="group/room-card bg-white rounded-xl shadow-surface border border-corporate-line overflow-hidden transition-all duration-300 flex flex-col min-h-[460px] h-auto text-slate-800 cursor-pointer hover:border-corporate-input hover:scale-[1.015] relative"
                   >
                     <div
                       className="relative h-32 overflow-hidden flex-shrink-0 z-0"
@@ -1809,7 +1809,7 @@ const Dashboard: React.FC<DashboardProps> = ({
             <div className={`timeline-workspace flex min-w-0 flex-col lg:flex-row ${isPortable ? 'timeline-workspace-portable' : ''}`}>
               <div
                 ref={timelineGridScrollRef}
-                className="timeline-grid-scroll min-w-0 w-full lg:flex-1 overflow-x-auto bg-white rounded-xl shadow-sm border border-corporate-line"
+                className="timeline-grid-scroll min-w-0 w-full lg:flex-1 overflow-x-auto bg-white rounded-xl border border-timeline-line"
                 onPointerMove={timelineDrag.moveDrag}
                 onPointerUp={timelineDrag.finishDrag}
                 onPointerCancel={timelineDrag.cancelPointerDrag}
@@ -1818,20 +1818,20 @@ const Dashboard: React.FC<DashboardProps> = ({
               >
                 <table className="text-sm border-collapse timeline-grid-table" style={{ '--timeline-hours': hours.length } as React.CSSProperties}>
                   <thead className="timeline-grid-heading">
-                    <tr className="bg-corporate-header border-b border-corporate-line">
-                      <th scope="col" className="timeline-grid-room px-2 py-2.5 text-left text-xs font-bold text-corporate-ink sticky left-0 bg-corporate-header z-10 border-r border-corporate-line sm:px-3 lg:py-2">{t.room}</th>
+                    <tr>
+                      <th scope="col" className="timeline-grid-room px-2 py-2.5 text-left text-xs font-bold text-corporate-ink sticky left-0 bg-timeline-header z-10 border-r border-timeline-line sm:px-3 lg:py-2">{t.room}</th>
                       {hours.map(h => {
                         const startStr = `${h.toString().padStart(2, '0')}:00`;
                         const endStr = `${(h + 1).toString().padStart(2, '0')}:00`;
                         return (
-                          <th scope="col" key={h} data-timeline-hour={h} className="timeline-grid-slot whitespace-nowrap border-r border-corporate-line px-2 py-2.5 text-center text-xs font-bold tabular-nums text-corporate-ink last:border-r-0 lg:py-2">
+                          <th scope="col" key={h} data-timeline-hour={h} className="timeline-grid-slot whitespace-nowrap border-r border-timeline-line bg-timeline-header px-2 py-2.5 text-center text-xs font-bold tabular-nums text-corporate-ink last:border-r-0 lg:py-2">
                             {formatTimeRange(startStr, endStr, language)}
                           </th>
                         );
                       })}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-corporate-line">
+                  <tbody>
                     {sortedRooms.map(room => {
                       const isFocusedRoom = room.id === focusedTimelineRoomId;
                       const portableSchedule = roomTimeline.get(room.id);
@@ -1865,7 +1865,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                           {/* ROW: Room Schedule */}
                           <tr data-room-id={room.id} aria-current={isFocusedRoom || undefined} className={isFocusedRoom ? 'bg-brand-50' : 'hover:bg-corporate-canvas'}>
                             {/* Room details cell */}
-                            <td className={`sticky left-0 z-10 border-r border-corporate-line shadow-sm ${isFocusedRoom ? 'bg-brand-50' : 'bg-white'}`}>
+                            <td className={`sticky left-0 z-10 border-r border-timeline-line ${isFocusedRoom ? 'bg-brand-50' : 'bg-white'}`}>
                               <div className={`timeline-room-photo absolute inset-0.5 overflow-hidden rounded-lg bg-gradient-to-r ${isPortable
                                 ? 'from-brand-600 to-brand-700'
                                 : 'from-brand-500 to-brand-600'}`}>
@@ -1940,7 +1940,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                                   }
 
                                   renderedCells.push(
-                                    <td key={`${hour}-${booking.id}`} colSpan={colSpan} className="relative border-r border-corporate-line timeline-grid-slot">
+                                    <td key={`${hour}-${booking.id}`} colSpan={colSpan} className="relative border-r border-timeline-line timeline-grid-slot">
                                       {renderBookingCard(booking)}
                                     </td>
                                   );
@@ -1956,7 +1956,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                                   language
                                 );
                                 renderedCells.push(
-                                  <td key={hour} className="relative border-r border-corporate-line timeline-grid-slot">
+                                  <td key={hour} className="relative border-r border-timeline-line timeline-grid-slot" data-elapsed={isPast && !isClosedHour}>
                                     <button
                                       type="button"
                                       data-timeline-slot={hour}
@@ -1970,12 +1970,12 @@ const Dashboard: React.FC<DashboardProps> = ({
                                       }}
                                       className={`w-full select-none rounded-md flex items-center justify-center text-xs transition-all border px-2.5 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2
                                         ${isClosedHour
-                                        ? 'bg-slate-100 border-slate-300 text-slate-700 font-semibold'
+                                        ? 'bg-corporate-header border-transparent text-slate-700 font-semibold'
                                         : isPast
-                                          ? 'bg-slate-105 border-slate-200 text-slate-400 font-medium'
+                                          ? 'bg-timeline-elapsed border-transparent text-corporate-muted font-medium'
                                           : isSelected
-                                            ? 'bg-brand-500 border-brand-700 text-corporate-ink hover:bg-brand-600 hover:text-white cursor-pointer shadow-sm focus-visible:outline-brand-700'
-                                            : 'bg-availability-surface border-availability-border text-availability-ink hover:bg-availability-hover cursor-pointer focus-visible:outline-availability-ink'
+                                            ? 'bg-brand-600 border-brand-700 text-white hover:bg-brand-700 cursor-pointer focus-visible:outline-brand-700'
+                                            : 'bg-availability-surface border-transparent text-availability-ink hover:bg-availability-hover cursor-pointer focus-visible:outline-availability-ink'
                                       }
                                     `}
                                       title={isClosedHour
@@ -2018,7 +2018,7 @@ const Dashboard: React.FC<DashboardProps> = ({
               </div>
               <div className="timeline-booking-dock" data-open={!!timelineRoom} inert={!timelineRoom} aria-hidden={!timelineRoom}>
                 <div className="timeline-booking-clip">
-                  <aside aria-labelledby="timeline-booking-panel-title" className="timeline-booking-panel flex flex-col rounded-xl border border-corporate-line bg-white shadow-sm">
+                  <aside aria-labelledby="timeline-booking-panel-title" className="timeline-booking-panel flex flex-col rounded-xl border border-corporate-line bg-white shadow-surface">
                     <header className={`flex shrink-0 items-center gap-2.5 rounded-t-[11px] px-4 py-2.5 ${isPortable
                       ? 'bg-brand-600 text-white'
                       : 'bg-brand-500 text-corporate-ink'}`}>
@@ -2027,7 +2027,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                     </header>
                     <div className="timeline-booking-body min-h-0 flex-1">
                       {displayedTimelinePanelDetails && (
-                        <section aria-label={t.bookingSummary} className={`timeline-booking-summary border-b border-corporate-line bg-corporate-canvas px-4 ${isPortable ? 'py-2' : 'py-2.5'}`}>
+                        <section aria-label={t.bookingSummary} className={`timeline-booking-summary border-b border-corporate-line bg-corporate-field px-4 ${isPortable ? 'py-2' : 'py-2.5'}`}>
                           {isPortable && displayedTimelinePanelDetails.roomImageUrl && (
                             <img
                               src={displayedTimelinePanelDetails.roomImageUrl}
@@ -2089,12 +2089,12 @@ const Dashboard: React.FC<DashboardProps> = ({
                         </section>
                       ) : renderBookingForm(true)}
                     </div>
-                    <footer className="grid shrink-0 grid-cols-2 gap-2 border-t border-corporate-line bg-corporate-canvas px-4 py-2.5">
+                    <footer className="grid shrink-0 grid-cols-2 gap-2 border-t border-corporate-line bg-corporate-field px-4 py-2.5">
                       <button
                         type="button"
                         disabled={isSubmitting || !!dragPreview}
                         onClick={clearTimelineSelection}
-                        className="rounded-lg border border-corporate-input bg-white px-2 py-2.5 text-xs font-bold text-corporate-ink hover:bg-corporate-header disabled:opacity-50 transition-colors"
+                        className="rounded-lg border border-corporate-line bg-white px-2 py-2.5 text-xs font-bold text-corporate-ink hover:bg-corporate-header focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:opacity-50 transition-colors"
                       >
                         {t.clearSelection}
                       </button>

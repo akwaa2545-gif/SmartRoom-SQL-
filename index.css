@@ -117,36 +117,19 @@ body {
     display: contents;
   }
 }
+.timeline-grid-table td[data-elapsed="true"] {
+  background-color: theme('colors.timeline.elapsed');
+}
 @media (min-width: 1024px) {
-  .timeline-workspace-portable {
-    --timeline-light-surface: #fbfdfe;
-    --timeline-light-header: #dff6fa;
-    --timeline-light-line: #caeaf0;
-    --timeline-mint: #c9f5e3;
-    --timeline-mint-hover: #aaf0d4;
-  }
-  .timeline-workspace-portable :is(.timeline-grid-scroll, .timeline-booking-panel, th, td) {
-    border-color: var(--timeline-light-line);
-  }
-  .timeline-workspace-portable .timeline-grid-scroll,
-  .timeline-workspace-portable .timeline-grid-table tbody > tr > td:first-child {
-    box-shadow: none;
-  }
-  .timeline-workspace-portable .timeline-grid-heading th {
-    background-color: var(--timeline-light-header);
-  }
   .timeline-workspace-portable .timeline-grid-table tbody > tr {
     height: 6.5rem;
   }
-  .timeline-workspace-portable .timeline-grid-table tbody > tr > td {
-    border-top-color: var(--timeline-light-line);
-  }
   .timeline-workspace-portable td.timeline-grid-slot {
     border-right-width: 0;
-    background-image: linear-gradient(var(--timeline-light-line), var(--timeline-light-line));
-    background-position: right;
-    background-repeat: no-repeat;
-    background-size: 1px 100%;
+    box-shadow: inset -1px 0 theme('colors.timeline.line');
+  }
+  .timeline-workspace-portable td.timeline-grid-slot:last-child {
+    box-shadow: none;
   }
   .timeline-workspace-portable .timeline-grid-table .timeline-slot-surface {
     inset: 0;
@@ -159,30 +142,6 @@ body {
   }
   .timeline-workspace-portable .timeline-slot-track {
     height: 4px;
-    background-color: var(--timeline-light-header);
-  }
-  .timeline-workspace-portable [data-segment="available"] {
-    background-color: #56caa2;
-  }
-  .timeline-workspace-portable [data-segment="booked"] {
-    background-color: #53b5d5;
-  }
-  .timeline-workspace-portable [data-segment="elapsed"] {
-    background-color: #f2f8f9;
-  }
-  .timeline-workspace-portable td[data-elapsed="true"] {
-    background-color: var(--timeline-light-surface);
-  }
-  .timeline-workspace-portable button[data-timeline-fragment][aria-pressed="false"] {
-    border-color: #a5e4d0;
-    background-color: var(--timeline-mint);
-  }
-  .timeline-workspace-portable button[data-timeline-fragment][aria-pressed="false"]:hover:not(:disabled) {
-    background-color: var(--timeline-mint-hover);
-  }
-  .timeline-workspace-portable .timeline-booking-panel :is(.timeline-booking-summary, footer) {
-    background-color: var(--timeline-light-surface);
-    border-color: var(--timeline-light-line);
   }
 
   .timeline-workspace-portable .timeline-booking-stack {
@@ -846,7 +805,7 @@ body {
 .timeline-floating-field > :is(input, .timeline-department-trigger) {
   height: var(--timeline-field-height);
   min-width: 0;
-  background-color: #fff;
+  background-color: theme('colors.corporate.field');
   border-color: theme('colors.corporate.input');
   color: theme('colors.corporate.ink');
 }
@@ -873,7 +832,7 @@ body {
 }
 .timeline-floating-field:has(> :is(input, .timeline-department-trigger):is(:focus, [data-filled="true"], :-webkit-autofill)) > .timeline-floating-label {
   top: 0;
-  background-color: #fff;
+  background-color: theme('colors.corporate.field');
   font-size: 0.6875rem;
 }
 .timeline-floating-field:has(> :is(input, .timeline-department-trigger):focus) > .timeline-floating-label {
@@ -942,12 +901,6 @@ body {
     position: sticky;
     top: 0;
     z-index: 20;
-  }
-  .timeline-grid-heading th {
-    border-bottom: 1px solid theme('colors.corporate.line');
-  }
-  .timeline-grid-table tbody tr + tr > td {
-    border-top: 1px solid theme('colors.corporate.line');
   }
   .timeline-grid-table .timeline-slot-surface,
   td.timeline-grid-slot > :is(.booking-card, button) {
@@ -1018,7 +971,10 @@ body {
   width: var(--timeline-room-width);
 }
 .timeline-grid-heading th {
-  background-color: color-mix(in srgb, theme('colors.corporate.header') 86%, theme('colors.corporate.input'));
+  border-bottom: 1px solid theme('colors.timeline.line');
+}
+.timeline-grid-table tbody tr + tr > td {
+  border-top: 1px solid theme('colors.timeline.line');
 }
 td.timeline-grid-slot {
   padding: 0.125rem;

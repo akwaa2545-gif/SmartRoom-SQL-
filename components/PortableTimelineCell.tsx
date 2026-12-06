@@ -21,10 +21,10 @@ export function needsPortableFragmentLane(fragment: FreeFragment) {
 }
 
 const segmentStyles: Record<Segment['kind'], string> = {
-  booked: 'bg-sky-700',
+  booked: 'bg-timeline-booked-track',
   ended: 'bg-sky-400',
-  elapsed: 'bg-slate-400',
-  available: 'bg-availability-border',
+  elapsed: 'bg-timeline-elapsed-track',
+  available: 'bg-availability-track',
   unavailable: 'bg-slate-600',
 };
 
@@ -63,9 +63,9 @@ export default function PortableTimelineCell({
   const emptyLabel = segments.every(segment => segment.kind === segments[0]?.kind) && segments[0] ? labels[segments[0].kind] : null;
 
   return (
-    <td className="relative border-r border-corporate-line timeline-grid-slot" data-elapsed={emptyLabel === labels.elapsed}>
-      <div className={`timeline-slot-surface flex h-[6.5rem] min-w-0 flex-col gap-0.5 rounded-md border border-corporate-line p-0.5 ${emptyLabel === labels.elapsed ? 'bg-corporate-header' : 'bg-corporate-canvas'}`}>
-        <div className="timeline-slot-track relative flex h-2 shrink-0 overflow-hidden rounded-sm bg-corporate-header lg:h-1.5">
+    <td className="relative border-r border-timeline-line timeline-grid-slot" data-elapsed={emptyLabel === labels.elapsed}>
+      <div className="timeline-slot-surface flex h-[6.5rem] min-w-0 flex-col gap-0.5 rounded-md border border-transparent p-0.5">
+        <div className="timeline-slot-track relative flex h-2 shrink-0 overflow-hidden rounded-sm bg-timeline-header lg:h-1.5">
           {segments.map(segment => (
             <span key={segment.start} data-segment={segment.kind} role="img" aria-label={`${labels[segment.kind]} · ${formatPortableInterval(segment, language)}`}
               title={`${labels[segment.kind]} · ${formatPortableInterval(segment, language)}`}
@@ -109,7 +109,7 @@ export default function PortableTimelineCell({
                   } as React.CSSProperties}
                   className={`min-h-7 min-w-8 basis-0 touch-manipulation select-none truncate rounded border px-1 text-center text-[10px] font-semibold focus-visible:ring-2 focus-visible:ring-inset disabled:opacity-60 ${pressed
                     ? 'border-brand-700 bg-brand-600 text-white focus-visible:ring-white'
-                    : 'border-availability-border bg-availability-hover text-availability-ink hover:bg-availability-surface focus-visible:ring-brand-600'}`}>
+                    : 'border-transparent bg-availability-surface text-availability-ink hover:bg-availability-hover focus-visible:ring-brand-600'}`}>
                   {pressed ? (
                     <span className="flex min-w-0 items-center justify-center gap-1">
                       <Check aria-hidden="true" className="h-3 w-3 shrink-0" />
