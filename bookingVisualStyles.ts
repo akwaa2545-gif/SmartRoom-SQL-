@@ -96,8 +96,13 @@ export const getDepartmentBookingStyle = (
   options: DepartmentBookingStyleOptions = {}
 ): DepartmentBookingStyle => {
   const styleKey = getDepartmentBookingStyleKey(department);
-  if (options.context === 'timelineCard' && styleKey === 'it') {
-    return { ...DEPARTMENT_STYLES.it, itemClass: '!bg-sky-300 !border-sky-400 !text-sky-950' };
+  if (options.context === 'timelineCard') {
+    if (styleKey === 'it') {
+      return { ...DEPARTMENT_STYLES.it, itemClass: '!bg-sky-300 !border-sky-500 !text-sky-950' };
+    }
+    if (styleKey === 'facility') {
+      return { ...DEPARTMENT_STYLES.facility, itemClass: '!bg-indigo-200 !border-indigo-400 !text-indigo-950' };
+    }
   }
   if (options.context === 'card') {
     if (styleKey === 'it') {

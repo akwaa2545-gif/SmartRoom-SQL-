@@ -34,6 +34,17 @@ const statusColors: Record<BookingDisplayState, string> = {
   rejected: 'border-rose-200 bg-rose-50 text-rose-800',
 };
 
+const timelineStatusColors: Record<BookingDisplayState, string> = {
+  noCheckIn: 'border-rose-300 bg-rose-100 text-rose-900',
+  pending: 'border-orange-300 bg-orange-100 text-orange-900',
+  waitForVerify: 'border-amber-300 bg-amber-100 text-amber-900',
+  verified: 'border-cyan-300 bg-cyan-100 text-cyan-900',
+  roomInUse: 'border-rose-300 bg-rose-100 text-rose-900',
+  used: 'border-indigo-300 bg-indigo-100 text-indigo-900',
+  confirmed: 'border-emerald-300 bg-emerald-100 text-emerald-900',
+  rejected: 'border-red-300 bg-red-100 text-red-900',
+};
+
 export default function BookingCard({
   booking, language, status, statusLabel, statusTooltip, showTime = false, className = '', organizerAdornment, mascot, ownerAction, condensed = false, portableTimeline = false,
 }: BookingCardProps) {
@@ -50,15 +61,16 @@ export default function BookingCard({
   const title = booking.title || '-';
   const organizer = booking.organizer || booking.emailDisplayName || '-';
   const departmentClass = getBookingDepartmentClass(booking.department, { context: 'card' });
-  const timelineDepartmentClass = portableTimeline ? getBookingDepartmentClass(booking.department, { context: 'timelineCard' }) : departmentClass;
   const isTimeline = !showTime;
+  const surfaceClass = isTimeline ? getBookingDepartmentClass(booking.department, { context: 'timelineCard' }) : departmentClass;
+  const badgeClass = (isTimeline ? timelineStatusColors : statusColors)[status];
   const hasDetailsTrigger = Boolean(ownerAction || condensed || portableTimeline);
   const showSummaryTime = portableTimeline &&
     (+booking.endTime - +booking.startTime !== HOUR_MS || +booking.startTime % HOUR_MS !== 0);
   const canShowPopover = (card: HTMLElement) => hasDetailsTrigger || hasTruncatedBookingText(card);
   const detailsLabel = uiText(language, 'Booking details', 'รายละเอียดการจอง', '予約の詳細', '預約詳細資料', '预订详情');
   const renderStatusBadge = () => (
-      <span title={statusTooltip ? `${statusLabel}\n${statusTooltip}` : statusLabel} className={`booking-card-status inline-flex max-w-full shrink-0 items-center gap-1 rounded-full border px-1.5 text-[9px] font-semibold leading-3 ${statusColors[status]}`}>
+      <span title={statusTooltip ? `${statusLabel}\n${statusTooltip}` : statusLabel} className={`booking-card-status inline-flex max-w-full shrink-0 items-center gap-1 rounded-full border px-1.5 text-[9px] font-semibold leading-3 ${badgeClass}`}>
         <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
         <span className="booking-card-status-label min-w-0"><span className="sr-only">{TRANSLATIONS[language].bookingStatus} </span>{statusLabel}</span>
       </span>
@@ -93,7 +105,7 @@ export default function BookingCard({
           if (!detailsOpen && !panelRef.current?.contains(document.activeElement) &&
               !(event.relatedTarget instanceof Node && panelRef.current?.contains(event.relatedTarget))) dismiss();
         }}
-        className={`booking-card relative flex min-w-0 flex-col rounded-lg border border-solid border-l-[3px] text-left leading-tight ${isTimeline ? 'booking-timeline-card shrink-0 grow overflow-hidden px-1.5 py-px focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600' : 'status-booking-card px-2 py-1.5'} ${condensed ? 'booking-card-compact' : ''} ${portableTimeline ? 'booking-card-portable-timeline' : ''} ${timelineDepartmentClass} ${className}`}
+        className={`booking-card relative flex min-w-0 flex-col rounded-lg border border-solid border-l-[3px] text-left leading-tight ${isTimeline ? 'booking-timeline-card shrink-0 grow overflow-hidden px-1.5 py-px focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600' : 'status-booking-card px-2 py-1.5'} ${condensed ? 'booking-card-compact' : ''} ${portableTimeline ? 'booking-card-portable-timeline' : ''} ${surfaceClass} ${className}`}
       >
         <div className="booking-card-information flex min-w-0 flex-1 flex-col">
           <div className="booking-info-row booking-info-purpose flex min-w-0 items-center gap-1.5">

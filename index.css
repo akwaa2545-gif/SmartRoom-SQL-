@@ -95,6 +95,24 @@ body {
 .booking-timeline-card .booking-card-information {
   gap: 1px;
 }
+.booking-timeline-card {
+  --booking-row-light: rgb(255 255 255 / 52%);
+  --booking-row-tint: rgb(255 255 255 / 22%);
+}
+.booking-timeline-card .booking-info-row {
+  background-color: var(--booking-row-light);
+}
+.booking-timeline-card :is(.booking-card-organizer > .booking-info-row, .booking-card-inline-details > .booking-info-row:nth-child(even), .booking-card-summary-time) {
+  background-color: var(--booking-row-tint);
+}
+.booking-timeline-card .booking-card-status {
+  margin-top: 1px;
+  white-space: nowrap;
+}
+.booking-timeline-card .booking-card-status-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .booking-timeline-card .booking-info-row,
 .booking-timeline-card .booking-card-organizer {
   flex: 1 0 auto;
@@ -179,7 +197,7 @@ body {
     padding: 2px 3px;
     border-width: 1px;
     border-radius: 5px;
-    box-shadow: none;
+    box-shadow: inset 2px 0 color-mix(in srgb, currentColor 24%, transparent);
   }
   .booking-card-portable-timeline .booking-card-information {
     justify-content: flex-start;
@@ -192,21 +210,9 @@ body {
   .booking-card-portable-timeline .booking-info-row {
     padding: 0 4px;
     border-radius: 3px;
-    background-color: rgb(255 255 255 / 38%);
-  }
-  .booking-card-portable-timeline .booking-info-purpose {
-    background-color: rgb(255 255 255 / 56%);
   }
   .booking-card-portable-timeline .booking-card-inline-details {
     display: contents;
-  }
-  .booking-card-portable-timeline .booking-card-status {
-    margin-top: 1px;
-    white-space: nowrap;
-  }
-  .booking-card-portable-timeline .booking-card-status-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .booking-card-portable-timeline .booking-info-purpose button::after {
     position: absolute;
@@ -228,18 +234,12 @@ body {
       display: block;
       padding-inline: 4px;
       line-height: 0.875rem;
+      border-radius: 3px;
     }
   }
   @container portable-booking (max-width: 6rem) {
     .booking-card-portable-timeline .booking-card-status {
       padding-inline: 3px;
-    }
-    .booking-card-portable-timeline .booking-card-status-label {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
     }
   }
   @container portable-booking (max-width: 4rem) {
@@ -249,6 +249,15 @@ body {
     }
     .booking-card-portable-timeline .booking-info-purpose > svg {
       display: none;
+    }
+  }
+  @container portable-booking (max-width: 3.5rem) {
+    .booking-card-portable-timeline .booking-card-status-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
     }
   }
   @container portable-booking (max-width: 2rem) {
