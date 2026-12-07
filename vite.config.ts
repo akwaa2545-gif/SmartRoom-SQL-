@@ -1,9 +1,30 @@
 import { execFileSync } from 'node:child_process';
 import path from 'path';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const DEFAULT_APP_VERSION = 'v1.0.24';
+
+const portableLocalOriginRedirect: Plugin = {
+  name: 'portable-local-origin-redirect',
+  apply: 'serve',
+  configureServer(server) {
+    server.middlewares.use((request, response, next) => {
+      if (
+        request.method !== 'GET' ||
+        request.headers.host !== 'localhost:3000' ||
+        !request.headers.accept?.includes('text/html')
+      ) {
+        next();
+        return;
+      }
+
+      const requestedPath = request.url?.startsWith('/') ? request.url : '/';
+      response.writeHead(307, { Location: `http://127.0.0.1:3000${requestedPath}` });
+      response.end();
+    });
+  },
+};
 
 const normalizeAppVersion = (value: string) => {
   const normalized = value.trim().replace(/^portable-api-/, '');
@@ -52,7 +73,7 @@ export default defineConfig(({ mode }) => {
           },
         }),
       },
-      plugins: [react()],
+      plugins: isPortableLocal ? [portableLocalOriginRedirect, react()] : [react()],
       resolve: {
         alias: {
           '@': path.resolve(__dirname, '.'),
