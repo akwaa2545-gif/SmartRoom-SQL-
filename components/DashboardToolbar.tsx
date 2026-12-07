@@ -82,9 +82,9 @@ export default function DashboardToolbar({
             aria-pressed={activeView === view}
             data-booking-focus-fallback={isPortable && activeView === view ? '' : undefined}
             disabled={view === 'status' && isSubmittingBooking}
-            className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 sm:whitespace-nowrap sm:px-4 lg:py-1.5 ${activeView === view
-              ? 'border-transparent bg-brand-600 text-white'
-              : 'border-transparent text-corporate-muted hover:bg-white hover:text-corporate-ink'
+            className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 sm:whitespace-nowrap sm:px-4 lg:py-1.5 ${activeView === view
+              ? 'border-transparent bg-brand-600 text-white transition-none'
+              : 'border-transparent text-corporate-muted transition-colors hover:bg-white hover:text-corporate-ink'
               }`}
           >
             <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />

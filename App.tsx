@@ -2069,7 +2069,9 @@ const SmartRoomApplication: React.FC = () => {
             ...previous.filter(booking => !savedIds.has(booking.id)),
             ...portableBookings,
           ]);
-          setBookingConfirmationModal({ isOpen: true, ...getPortableBookingConfirmation(portableBookings, language) });
+          if (bookingData.showSuccessDialog !== false) {
+            setBookingConfirmationModal({ isOpen: true, ...getPortableBookingConfirmation(portableBookings, language) });
+          }
           return true;
         }
         if (newBookings.length === 1) {
@@ -2081,11 +2083,13 @@ const SmartRoomApplication: React.FC = () => {
           });
         }
 
-        showBookingConfirmationModal(
-          firstBooking.startTime,
-          firstBooking.verificationEmailScheduledAt ? "queued" : undefined,
-          newBookings.length,
-        );
+        if (bookingData.showSuccessDialog !== false) {
+          showBookingConfirmationModal(
+            firstBooking.startTime,
+            firstBooking.verificationEmailScheduledAt ? "queued" : undefined,
+            newBookings.length,
+          );
+        }
         return true;
       } else {
         // The two-argument legacy form runs only in non-Portable mode.

@@ -100,6 +100,7 @@ const Dashboard: React.FC<DashboardProps> = ({
 }) => {
   const t = TRANSLATIONS[language];
   const employeeIdRequirement = uiText(language, 'Employee ID must be exactly 7 digits', 'กรุณากรอกรหัสพนักงานเป็นตัวเลข 7 หลัก', '社員番号は7桁の数字で入力してください。', '員工編號須為 7 位數字。', '员工编号须为 7 位数字。');
+  const emailOwnershipPrompt = uiText(language, 'Confirm this is your email.', 'ยืนยันว่าเป็นอีเมลของคุณ', 'ご自身のメールアドレスかご確認ください。', '請確認這是您的電子郵件。', '请确认这是您的邮箱。');
   const isPortable = isPortableMailApiEnabled();
   const getAssignedMascot = (booking: Booking) => {
     if (isPortable) return Object.hasOwn(mascotAssignments, booking.id) ? mascotAssignments[booking.id] : undefined;
@@ -969,7 +970,7 @@ const Dashboard: React.FC<DashboardProps> = ({
       message: (
         <div className="space-y-4">
           <p className="text-sm text-slate-500 font-medium leading-relaxed">
-            {uiText(language, 'Is this your email? Please check and confirm that this is your own email.', 'นี่คืออีเมลของคุณใช่หรือไม่? กรุณาตรวจสอบให้แน่ใจว่าเป็นอีเมลของคุณเอง', "ご自身のメールアドレスかご確認ください。", "請確認這是您本人的電子郵件。", "请确认这是您本人的电子邮箱。")}
+            {emailOwnershipPrompt}
           </p>
           {emailCard}
         </div>
@@ -1037,6 +1038,7 @@ const Dashboard: React.FC<DashboardProps> = ({
       const bookingData = {
         roomId: bookingRoom.id,
         roomName: bookingRoom.name,
+        showSuccessDialog: !timelineRoom,
         title: title.trim(),
         organizer: organizer.trim(),
         department,
@@ -1191,7 +1193,7 @@ const Dashboard: React.FC<DashboardProps> = ({
         <div className="space-y-4">
           <p className="text-sm text-slate-500 font-medium leading-relaxed">
             {isPortable
-              ? uiText(language, 'Confirm that this is your email address for booking reminders.', 'โปรดยืนยันว่าที่อยู่อีเมลนี้เป็นของคุณเพื่อรับอีเมลเตือนการจอง', '予約のリマインダーを受け取るご自身のメールアドレスかご確認ください。', '請確認這是您用來接收預約提醒的電子郵件地址。', '请确认这是您用于接收预订提醒的电子邮箱地址。')
+              ? emailOwnershipPrompt
               : uiText(language, 'Please confirm if this is your email address (If it is not your email, you will not receive the verification link.)', 'กรุณายืนยันว่านี่คืออีเมลของคุณจริงหรือไม่ (หากไม่ใช่อีเมลของคุณ คุณจะไม่ได้รับอีเมลยืนยันการใช้ห้อง)', "ご自身のメールアドレスかご確認ください。別のアドレスでは確認リンクを受け取れません。", "請確認這是您本人的電子郵件。如果不是，您將無法收到驗證連結。", "请确认这是您本人的电子邮箱。如果不是，您将无法收到验证链接。")}
           </p>
           {emailCard}
