@@ -92,8 +92,8 @@ test("bulk reactivation checks its own writes and rolls every change back on con
   assert.equal(read("second").Status, "NO_SHOW");
 });
 
-test("locks rooms in a stable order and allows an exact partial interval with an adjacent booking", async () => {
-  const adjacent = row("adjacent", "CONFIRMED", "room-z", new Date("2026-11-30T03:35:00Z"));
+test("locks rooms in a stable order and allows an exact partial interval in a separate hour", async () => {
+  const adjacent = row("adjacent", "CONFIRMED", "room-z", new Date("2026-11-30T04:00:00Z"));
   const { update, events, read } = fixture([row("later", "NO_SHOW", "room-z"), row("earlier", "NO_SHOW"), adjacent]);
   const result = await update({ targetStatus: "CONFIRMED", allBookings: true });
   assert.deepEqual(result, { updatedCount: 2, missingIds: [] });

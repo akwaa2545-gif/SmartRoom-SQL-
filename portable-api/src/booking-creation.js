@@ -11,7 +11,7 @@ const {
   requiredText,
 } = require("./core");
 const { bookingMinimums, parseBangkokBookingDate, parseReservationTime, roomSchedule, assertBookingInterval, freeBookingIntervals,
-  readBookingClock, BLOCKING_BOOKING_STATUSES } = require("./booking-availability");
+  readBookingClock, hourlyBookingBounds, earliestBookableTime, BOOK_NOW_CUTOFF_MINUTE, BLOCKING_BOOKING_STATUSES } = require("./booking-availability");
 const { CONFIRMATION, bookingNotificationEventId, notificationLanguage } = require("./teams-booking-notifications");
 
 const MAX_BATCH_BOOKINGS = 24;
@@ -87,6 +87,8 @@ function resolveBooking(booking, schedule, now, minimums) {
     throw new ApiError(409, "stale-booking-time", "The requested start has changed. Refresh availability and try again.");
   }
   const startTime = isBookNow ? now : booking.startTime;
+  if (+startTime < earliestBookableTime(now))
+    throw new ApiError(409, "stale-booking-time", "This hour is closed for new bookings. Choose a later time.");
   const { endTime } = booking;
   const minimum = isBookNow ? minimums.bookNowMinutes : minimums.advanceMinutes;
   assertBookingInterval({ startTime, endTime }, schedule, minimum);
@@ -183,11 +185,12 @@ async function lockBookingRoom(sql, transaction, roomId) {
 }
 
 async function assertBookingSlotAvailable(sql, transaction, { roomId, startTime, endTime }, excludeId = null) {
+  const bounds = hourlyBookingBounds(startTime, endTime);
   const overlap = await transaction
     .request()
     .input("roomId", sql.NVarChar(128), roomId)
-    .input("startTime", sql.DateTime2, startTime)
-    .input("endTime", sql.DateTime2, endTime)
+    .input("startTime", sql.DateTime2, new Date(bounds.start))
+    .input("endTime", sql.DateTime2, new Date(bounds.end))
     .input("excludeId", sql.NVarChar(128), excludeId)
     .query(`SELECT TOP 1 Id FROM dbo.Bookings WITH (UPDLOCK, HOLDLOCK)
       WHERE RoomId = @roomId
@@ -327,7 +330,7 @@ function createSqlBookingService({ sql, pool, yageoDomain, minimums = bookingMin
             WHERE RoomId = @roomId AND ${BLOCKING_BOOKING_STATUSES} AND StartTime < @close AND EndTime > @open;`);
         const now = await readBookingClock(transaction);
         return {
-          roomId, date, serverTime: now.toISOString(), minimums,
+          roomId, date, serverTime: now.toISOString(), minimums, bookNowCutoffMinute: BOOK_NOW_CUTOFF_MINUTE,
           freeIntervals: freeBookingIntervals(schedule, occupied, now).map(({ startTime, endTime }) => ({
             startTime: startTime.toISOString(), endTime: endTime.toISOString(),
           })),

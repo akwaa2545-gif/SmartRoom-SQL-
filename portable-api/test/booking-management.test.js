@@ -5,7 +5,7 @@ const { createSqlBookingManagementService } = require("../src/booking-management
 const start = new Date("2026-01-01T10:00:00Z");
 const end = new Date("2026-01-01T11:00:00Z");
 const version = "0000000000000001";
-const input = { bookingId: "booking-1", action: "end-early", bookingVersion: version, requestId: "00000000-0000-4000-8000-000000000001" };
+const input = { bookingId: "booking-1", action: "cancel", bookingVersion: version, requestId: "00000000-0000-4000-8000-000000000001" };
 
 function fixture({ now = new Date("2026-01-01T10:59:59Z"), failAudit = false } = {}) {
   let state = {
@@ -32,10 +32,9 @@ function fixture({ now = new Date("2026-01-01T10:59:59Z"), failAudit = false } =
             if (statement.includes("SELECT ActorUid")) return { recordset: next.actions.filter(row => row.RequestId === fields.requestId) };
             if (statement.includes("SELECT b.*")) return { recordset: [{ ...next.booking, CurrentTime: now }] };
             if (statement.includes("UPDATE dbo.Bookings")) {
+              assert.match(statement, /SET Status = N'REJECTED'/);
               Object.assign(next.booking, {
-                Status: fields.status,
-                EndTime: fields.endTime ?? next.booking.EndTime,
-                ActualEndTime: fields.endTime ?? null,
+                Status: "REJECTED",
                 BookingVersion: Buffer.from("0000000000000002", "hex"),
               });
               return { recordset: [next.booking] };
@@ -61,20 +60,29 @@ function fixture({ now = new Date("2026-01-01T10:59:59Z"), failAudit = false } =
   return { manage, state: () => state };
 }
 
-test("ends an active booking with one second remaining and preserves its original interval", async () => {
+test("rejects end-early requests without changing the booking or reminder", async () => {
   const { manage, state } = fixture();
-  const result = await manage(input, "owner");
-  assert.equal(result.action, "ended-early");
-  assert.equal(result.endTime, "2026-01-01T10:59:59.000Z");
-  assert.equal(result.actualEndTime, result.endTime);
+  await assert.rejects(manage({ ...input, action: "end-early" }, "owner"), { code: "invalid-booking-action" });
+  assert.equal(state().booking.EndTime, end);
   assert.equal(state().booking.Status, "CONFIRMED");
+  assert.equal(state().reminder, "queued");
+  assert.deepEqual(state().actions, []);
+});
+
+test("preserves the original interval and replays a cancellation only for the creator", async () => {
+  const { manage, state } = fixture({ now: new Date("2026-01-01T09:00:00Z") });
+  const result = await manage(input, "owner");
+  assert.equal(result.action, "cancelled");
+  assert.equal(result.endTime, end.toISOString());
+  assert.equal(result.actualEndTime, null);
+  assert.equal(state().booking.Status, "REJECTED");
   assert.equal(state().reminder, "cancelled");
   assert.equal(state().actions[0].OriginalStartTime, start);
   assert.equal(state().actions[0].OriginalEndTime, end);
   assert.equal(result.notificationStatus, "queued");
   assert.deepEqual(await manage(input, "owner"), result);
   assert.equal(state().actions.length, 1);
-  await assert.rejects(manage({ ...input, action: "cancel" }, "owner"), { code: "booking-request-reused" });
+  await assert.rejects(manage({ ...input, bookingVersion: "0000000000000002" }, "owner"), { code: "booking-request-reused" });
   await assert.rejects(manage(input, "other-user"), { code: "booking-owner-required" });
 });
 

@@ -4,7 +4,20 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const OPERATING_START = 7;
 const OPERATING_END = 19;
+const BOOK_NOW_CUTOFF_MINUTE = 45;
 const BLOCKING_BOOKING_STATUSES = "Status IN (N'PENDING', N'CONFIRMED', N'VERIFIED')";
+
+function hourlyBookingBounds(startTime, endTime) {
+  return {
+    start: Math.floor(+startTime / HOUR_MS) * HOUR_MS,
+    end: Math.ceil(+endTime / HOUR_MS) * HOUR_MS,
+  };
+}
+
+function earliestBookableTime(now) {
+  const hour = Math.floor(+now / HOUR_MS) * HOUR_MS;
+  return +now - hour >= (BOOK_NOW_CUTOFF_MINUTE + 1) * MINUTE_MS ? hour + HOUR_MS : +now;
+}
 
 function bookingMinimums(environment = {}) {
   function minutes(key, fallback) {
@@ -72,11 +85,11 @@ function assertBookingInterval(slot, schedule, minimum) {
 }
 
 function freeBookingIntervals(schedule, occupied, now) {
-  const blocks = occupied.map(row => ({ start: +row.StartTime, end: +row.EndTime }));
+  const blocks = occupied.map(row => hourlyBookingBounds(row.StartTime, row.EndTime));
   if (schedule.closure) blocks.push(schedule.closure);
   blocks.sort((a, b) => a.start - b.start);
   const free = [];
-  let cursor = Math.max(schedule.open, +now);
+  let cursor = Math.max(schedule.open, earliestBookableTime(now));
   for (const block of blocks) {
     if (cursor >= schedule.close || block.start >= schedule.close) break;
     if (block.end <= cursor) continue;
@@ -96,4 +109,4 @@ async function readBookingClock(transaction) {
 
 module.exports = { bookingMinimums, parseBangkokBookingDate, parseReservationTime, roomSchedule,
   assertBookingRoomSchedule, assertBookingInterval, freeBookingIntervals,
-  readBookingClock, BLOCKING_BOOKING_STATUSES, MINUTE_MS };
+  readBookingClock, hourlyBookingBounds, earliestBookableTime, BOOK_NOW_CUTOFF_MINUTE, BLOCKING_BOOKING_STATUSES, MINUTE_MS };

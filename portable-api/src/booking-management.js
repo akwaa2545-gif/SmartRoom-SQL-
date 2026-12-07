@@ -14,8 +14,8 @@ function createSqlBookingManagementService({ sql, pool, lockBooking }) {
   return async function manageBooking(input, requesterUid, { authorizeBooking, rejectReplay = false } = {}) {
     const bookingId = assertBookingId(input?.bookingId);
     const { action, bookingVersion, requestId: suppliedRequestId } = input;
-    if (action !== "cancel" && action !== "end-early")
-      throw new ApiError(400, "invalid-booking-action", "Choose Cancel Booking or End Early.");
+    if (action !== "cancel")
+      throw new ApiError(400, "invalid-booking-action", "Choose Cancel Booking.");
     if (typeof suppliedRequestId !== "string" || !uuidPattern.test(suppliedRequestId))
       throw new ApiError(400, "invalid-booking-request-id", "A valid booking request ID is required.");
     if (typeof bookingVersion !== "string" || !/^[a-f0-9]{16}$/.test(bookingVersion))
@@ -53,18 +53,12 @@ function createSqlBookingManagementService({ sql, pool, lockBooking }) {
       if (encodeBookingVersion(booking.BookingVersion) !== bookingVersion)
         throw new ApiError(409, "stale-booking-version", "This booking changed. Refresh and confirm the action again.");
 
-      const now = booking.CurrentTime;
-      const isCancellation = action === "cancel";
-      const canCancel = ["PENDING", "CONFIRMED", "VERIFIED"].includes(booking.Status) && now < booking.StartTime;
-      const canEndEarly = ["CONFIRMED", "VERIFIED"].includes(booking.Status) && now > booking.StartTime && now < booking.EndTime;
-      if (booking.ActualEndTime || !(isCancellation ? canCancel : canEndEarly))
+      const canCancel = ["PENDING", "CONFIRMED", "VERIFIED"].includes(booking.Status) && booking.CurrentTime < booking.StartTime;
+      if (booking.ActualEndTime || !canCancel)
         throw new ApiError(409, "booking-action-not-available", "This action is no longer available for the booking.");
 
       const changed = await request()
-        .input("status", sql.NVarChar(20), isCancellation ? "REJECTED" : booking.Status)
-        .input("endTime", sql.DateTime2, isCancellation ? null : now)
-        .query(`UPDATE dbo.Bookings SET Status = @status,
-          EndTime = COALESCE(@endTime, EndTime), ActualEndTime = @endTime,
+        .query(`UPDATE dbo.Bookings SET Status = N'REJECTED',
           VerificationTokenHash = NULL, VerificationTokenCreatedAt = NULL, VerificationTokenExpiresAt = NULL,
           VerificationEmailStatus = CASE WHEN VerificationEmailStatus IN (N'queued', N'pending_retry', N'sending')
             THEN N'skipped' ELSE VerificationEmailStatus END,
@@ -78,7 +72,7 @@ function createSqlBookingManagementService({ sql, pool, lockBooking }) {
       const eventId = randomUUID();
       const result = {
         bookingId,
-        action: isCancellation ? "cancelled" : "ended-early",
+        action: "cancelled",
         status: updated.Status,
         endTime: updated.EndTime.toISOString(),
         actualEndTime: updated.ActualEndTime?.toISOString() ?? null,

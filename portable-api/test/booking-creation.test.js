@@ -64,7 +64,9 @@ function fixture({ conflictAt, queueFailureAt, now = new Date(`${day}T07:00:00+0
             if (command.includes("FROM dbo.Bookings") && !command.includes("INSERT INTO dbo.Bookings")) {
               assert.doesNotMatch(command, /DATEADD\(minute, 15/);
               events.push("check");
-              const conflict = transaction.bookings.length === conflictAt;
+              const conflict = transaction.bookings.length === conflictAt || occupied.some(row =>
+                +row.StartTime < +fields.endTime && +row.EndTime > +fields.startTime) ||
+                transaction.bookings.some(row => +row.startTime < +fields.endTime && +row.endTime > +fields.startTime);
               return { recordset: conflict ? [{ Id: "existing" }] : [] };
             }
             if (command.includes("INSERT INTO dbo.Bookings")) {
@@ -251,8 +253,8 @@ test("returns each range's saved employee details immediately for a batch", asyn
   assertEmployeeDetails(bookings[1], { ...otherDetails, emailDepartment: undefined });
 });
 
-test("Book Now uses the SQL clock and can span adjacent hour fragments", async () => {
-  const now = new Date(`${day}T08:57:00+07:00`);
+test("Book Now uses the SQL clock and can span adjacent hours through minute 45", async () => {
+  const now = new Date(`${day}T08:45:59+07:00`);
   const { createSingle, savedBookings, savedEmails } = fixture({ now });
   const result = await createSingle(booking("now", "08:00:00", "09:02:00", { mode: "book-now" }), "user-1");
   assert.equal(result.booking.startTime, now.toISOString());
@@ -263,18 +265,46 @@ test("Book Now uses the SQL clock and can span adjacent hour fragments", async (
 });
 
 test("rejects stale and insufficient ranges and preserves batch atomicity", async () => {
-  const now = new Date(`${day}T08:57:01+07:00`);
+  const now = new Date(`${day}T08:42:01+07:00`);
   const { createSingle, createBatch, savedBookings } = fixture({ now });
   await assert.rejects(createSingle(booking("past", "08:00:00", "09:00:00"), "user-1"), { code: "stale-booking-time" });
-  await assert.rejects(createSingle(booking("short", "08:00:00", "09:02:00", { mode: "book-now" }), "user-1"), { code: "insufficient-booking-duration" });
+  await assert.rejects(createSingle(booking("short", "08:00:00", "08:47:00", { mode: "book-now" }), "user-1"), { code: "insufficient-booking-duration" });
   await assert.rejects(createSingle(booking("stale", "08:00:00", "10:00:00", {
-    mode: "book-now", latestStartTime: `${day}T08:57:01+07:00`,
+    mode: "book-now", latestStartTime: `${day}T08:42:01+07:00`,
   }), "user-1"), { code: "stale-booking-time" });
   await assert.rejects(createBatch({ bookings: [booking("short", "09:30:00", "09:49:59"), second] }, "user-1"), { code: "insufficient-booking-duration" });
   assert.deepEqual(savedBookings, []);
 });
 
-test("availability subtracts committed occupied intervals and partial room closures", async () => {
+test("rejects starting in the current hour after minute 45 and offers the next hour", async () => {
+  const { createSingle, listAvailability, savedBookings } = fixture({ now: new Date(`${day}T08:46:00+07:00`) });
+  await assert.rejects(createSingle(booking("late", "08:00:00", "10:00:00", { mode: "book-now" }), "user-1"), { code: "stale-booking-time" });
+  assert.deepEqual(savedBookings, []);
+  const result = await listAvailability("room-1", day);
+  assert.equal(result.freeIntervals[0].startTime, new Date(`${day}T09:00:00+07:00`).toISOString());
+  assert.equal(result.bookNowCutoffMinute, 45);
+});
+
+test("rejects a second booking in the same hour even when exact times do not overlap", async () => {
+  const { createSingle, savedBookings } = fixture({
+    occupied: [{ StartTime: new Date(`${day}T08:00:00+07:00`), EndTime: new Date(`${day}T08:20:00+07:00`) }],
+  });
+  await assert.rejects(createSingle(booking("same-hour", "08:20:00", "09:00:00"), "user-1"), { code: "booking-conflict" });
+  await createSingle(booking("next-hour", "09:00:00", "10:00:00"), "user-1");
+  assert.equal(savedBookings.length, 1);
+});
+
+test("rolls back a batch with two ranges in the same hour", async () => {
+  const { createBatch, savedBookings, savedEmails } = fixture();
+  await assert.rejects(createBatch({ bookings: [
+    booking("first-fragment", "08:00:00", "08:20:00"),
+    booking("second-fragment", "08:30:00", "09:00:00"),
+  ] }, "user-1"), { code: "booking-conflict" });
+  assert.deepEqual(savedBookings, []);
+  assert.deepEqual(savedEmails, []);
+});
+
+test("availability reserves full hours for committed bookings and subtracts room closures", async () => {
   const time = h => new Date(`${day}T${h}+07:00`);
   const { listAvailability } = fixture({
     now: time("08:30:00"),
@@ -285,7 +315,7 @@ test("availability subtracts committed occupied intervals and partial room closu
   const result = await listAvailability("room-1", day);
   assert.deepEqual(result.minimums, { advanceMinutes: 25, bookNowMinutes: 7 });
   assert.equal(result.serverTime, time("08:30:00").toISOString());
-  assert.deepEqual(result.freeIntervals, [["08:42:00","10:00:00"],["10:30:00","11:00:00"],["12:00:00","19:00:00"]].map(([start,end]) => ({
+  assert.deepEqual(result.freeIntervals, [["09:00:00","10:00:00"],["12:00:00","19:00:00"]].map(([start,end]) => ({
     startTime: time(start).toISOString(), endTime: time(end).toISOString(),
   })));
 });
