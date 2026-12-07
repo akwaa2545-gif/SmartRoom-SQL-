@@ -1,4 +1,4 @@
-import React, { useCallback, useId, useRef, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { FileText, UserRound } from 'lucide-react';
 import { getBookingDepartmentClass } from '../bookingVisualStyles';
 import { formatTimeRange, TRANSLATIONS, uiText, type Language } from '../translations';
@@ -6,7 +6,6 @@ import type { Booking } from '../types';
 import type { BookingDisplayState } from '../utils/bookingStatus';
 import { HOUR_MS } from '../utils/portableTimeline';
 import BookingCardDetails from './BookingCardDetails';
-import BookingCardPopover from './BookingCardPopover';
 
 interface BookingCardProps {
   booking: Booking;
@@ -34,86 +33,44 @@ const statusColors: Record<BookingDisplayState, string> = {
   rejected: 'border-rose-200 bg-rose-50 text-rose-800',
 };
 
-const timelineStatusColors: Record<BookingDisplayState, string> = {
-  noCheckIn: 'border-rose-300 bg-rose-100 text-rose-900',
-  pending: 'border-orange-300 bg-orange-100 text-orange-900',
-  waitForVerify: 'border-amber-300 bg-amber-100 text-amber-900',
-  verified: 'border-cyan-300 bg-cyan-100 text-cyan-900',
-  roomInUse: 'border-rose-300 bg-rose-100 text-rose-900',
-  used: 'border-indigo-300 bg-indigo-100 text-indigo-900',
-  confirmed: 'border-emerald-300 bg-emerald-100 text-emerald-900',
-  rejected: 'border-red-300 bg-red-100 text-red-900',
-};
-
 export default function BookingCard({
   booking, language, status, statusLabel, statusTooltip, showTime = false, className = '', organizerAdornment, mascot, ownerAction, condensed = false, portableTimeline = false,
 }: BookingCardProps) {
-  const [hoverAnchor, setHoverAnchor] = useState<HTMLDivElement | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const cardRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
-  const dismiss = useCallback(() => {
-    setHoverAnchor(null);
-    setDetailsOpen(false);
-  }, []);
   const title = booking.title || '-';
   const organizer = booking.organizer || booking.emailDisplayName || '-';
   const departmentClass = getBookingDepartmentClass(booking.department, { context: 'card' });
   const isTimeline = !showTime;
   const surfaceClass = isTimeline ? getBookingDepartmentClass(booking.department, { context: 'timelineCard' }) : departmentClass;
-  const badgeClass = (isTimeline ? timelineStatusColors : statusColors)[status];
-  const hasDetailsTrigger = isTimeline || Boolean(ownerAction || condensed);
+  const hasDetailsTrigger = showTime && Boolean(ownerAction || condensed);
   const bookingDuration = +booking.endTime - +booking.startTime;
-  const showDetailsOnHover = isTimeline && bookingDuration < 2 * HOUR_MS;
-  const popoverAnchor = detailsOpen || showDetailsOnHover ? hoverAnchor : null;
   const showSummaryTime = portableTimeline && (bookingDuration !== HOUR_MS || +booking.startTime % HOUR_MS !== 0);
   const detailsLabel = uiText(language, 'Booking details', 'รายละเอียดการจอง', '予約の詳細', '預約詳細資料', '预订详情');
   const renderStatusBadge = () => (
-      <span title={statusTooltip ? `${statusLabel}\n${statusTooltip}` : statusLabel} className={`booking-card-status inline-flex max-w-full shrink-0 items-center gap-1 rounded-full border px-1.5 text-[9px] font-semibold leading-3 ${badgeClass}`}>
+      <span title={statusTooltip ? `${statusLabel}\n${statusTooltip}` : statusLabel} className={`booking-card-status inline-flex max-w-full shrink-0 items-center gap-1 rounded-full border px-1.5 text-[9px] font-semibold leading-3 ${statusColors[status]}`}>
         <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
-        <span className={showTime ? 'min-w-0 truncate' : 'min-w-0'}><span className="sr-only">{TRANSLATIONS[language].bookingStatus} </span>{statusLabel}</span>
+        <span className="min-w-0 truncate"><span className="sr-only">{TRANSLATIONS[language].bookingStatus} </span>{statusLabel}</span>
       </span>
   );
   const titleClass = `block min-w-0 flex-1 truncate text-left font-bold ${isTimeline ? 'text-xs leading-3' : 'text-xs'}`;
-  const toggleDetails = () => {
-    if (detailsOpen) {
-      dismiss();
-      return;
-    }
-    setDetailsOpen(true);
-    if (isTimeline) setHoverAnchor(cardRef.current);
-  };
-
   return (
     <>
       <div
-        ref={cardRef}
         data-details-open={showTime && detailsOpen ? 'true' : undefined}
-        onPointerEnter={showDetailsOnHover ? event => {
-          if (event.pointerType !== 'touch' && event.buttons === 0) {
-            setHoverAnchor(event.currentTarget);
-          }
-        } : undefined}
-        onPointerLeave={showTime ? undefined : event => {
-          if (!detailsOpen && !panelRef.current?.contains(document.activeElement) &&
-              !(event.relatedTarget instanceof Node && panelRef.current?.contains(event.relatedTarget))) dismiss();
-        }}
         className={`booking-card relative flex min-w-0 flex-col rounded-lg border border-solid border-l-[3px] text-left leading-tight ${isTimeline ? 'booking-timeline-card shrink-0 grow overflow-hidden px-1.5 py-px focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600' : 'status-booking-card px-2 py-1.5'} ${condensed ? 'booking-card-compact' : ''} ${portableTimeline ? 'booking-card-portable-timeline' : ''} ${surfaceClass} ${className}`}
       >
         <div className="booking-card-information flex min-w-0 flex-1 flex-col">
           <div className="booking-info-row booking-info-purpose flex min-w-0 items-center gap-1.5">
             <FileText aria-hidden="true" className="h-3 w-3 shrink-0 opacity-75" />
             {hasDetailsTrigger ? (
-              <button ref={triggerRef} type="button" title={title} aria-expanded={isTimeline ? Boolean(popoverAnchor) : detailsOpen}
-                aria-haspopup={isTimeline ? 'dialog' : undefined}
-                aria-controls={isTimeline && !popoverAnchor ? undefined : panelId}
+              <button ref={triggerRef} type="button" title={title} aria-expanded={detailsOpen} aria-controls={panelId}
                 className={`${titleClass} rounded-sm hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600`}
-                onClick={event => { event.stopPropagation(); toggleDetails(); }}>
+                onClick={event => { event.stopPropagation(); setDetailsOpen(open => !open); }}>
                 <span className="sr-only">{detailsLabel}: </span>{title}
               </button>
-            ) : <p className={titleClass} title={title}>{title}</p>}
+            ) : <p className={titleClass} title={showTime ? title : undefined}>{title}</p>}
             {showTime && (
               <span className="shrink-0 whitespace-nowrap text-[10px] font-medium tabular-nums">
                 {formatTimeRange(booking.startTime, booking.endTime, language)}
@@ -123,8 +80,13 @@ export default function BookingCard({
           <div className="booking-card-organizer flex min-w-0 flex-1 items-stretch gap-1.5 text-[11px] font-medium leading-3">
             <div className="booking-info-row flex min-w-0 flex-1 items-center gap-1.5">
               <UserRound aria-hidden="true" className="h-3 w-3 shrink-0 opacity-75" />
-              <p className="min-w-0 truncate" title={organizer}>{organizer}</p>
+              <p className="min-w-0 truncate" title={showTime ? organizer : undefined}>{organizer}</p>
               {organizerAdornment && <span className="shrink-0">{organizerAdornment}</span>}
+              {isTimeline && mascot && (
+                <span className="pointer-events-none relative h-3 w-5 shrink-0">
+                  <span className="absolute -top-2.5 left-0 origin-left scale-50">{mascot}</span>
+                </span>
+              )}
             </div>
             {showTime && <div className="flex max-w-[65%] shrink-0 self-center">{renderStatusBadge()}</div>}
           </div>
@@ -133,11 +95,13 @@ export default function BookingCard({
               {formatTimeRange(booking.startTime, booking.endTime, language)}
             </span>
           )}
-          {isTimeline && <BookingCardDetails booking={booking} language={language} compact />}
+          {isTimeline && (
+            <BookingCardDetails booking={booking} language={language} compact deskAction={ownerAction} />
+          )}
         </div>
         {showTime && (
           <div id={panelId} className="booking-card-expansion" onKeyDown={event => {
-            if (event.key === 'Escape') { dismiss(); triggerRef.current?.focus(); }
+            if (event.key === 'Escape') { setDetailsOpen(false); triggerRef.current?.focus(); }
           }}>
             <div className="min-h-0 overflow-hidden">
               <div className="grid gap-1 pt-1">
@@ -149,32 +113,6 @@ export default function BookingCard({
           </div>
         )}
       </div>
-      {isTimeline && popoverAnchor && (
-        <BookingCardPopover
-          anchor={popoverAnchor}
-          panelRef={panelRef}
-          id={panelId}
-          departmentClass={departmentClass}
-          pinned={detailsOpen}
-          triggerRef={triggerRef}
-          label={detailsLabel}
-          onDismiss={dismiss}
-          children={(
-            <div className="space-y-1.5">
-              <div className="grid gap-1">
-                <p className="booking-info-row booking-info-purpose flex items-start gap-1.5 text-xs font-bold"><FileText aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 opacity-75" />{title}</p>
-                <p className="booking-info-row flex items-start gap-1.5 text-[11px] font-medium"><UserRound aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 opacity-75" />{organizer}</p>
-              </div>
-              <BookingCardDetails booking={booking} language={language} />
-              <div className="flex flex-wrap items-end gap-1.5">
-                {ownerAction}
-                {mascot}
-                <div className="ml-auto">{renderStatusBadge()}</div>
-              </div>
-            </div>
-          )}
-        />
-      )}
     </>
   );
 }

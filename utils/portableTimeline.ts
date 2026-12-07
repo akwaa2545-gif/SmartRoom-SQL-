@@ -16,9 +16,13 @@ export interface FreeFragment extends TimeSpan {
 
 export interface OccupiedSpan extends TimeSpan {
   ended: boolean;
+  department?: string;
 }
 
-export type Segment = TimeSpan & { kind: 'booked' | 'ended' | 'elapsed' | 'available' | 'unavailable' };
+export type Segment = TimeSpan & {
+  kind: 'booked' | 'active' | 'ended' | 'elapsed' | 'available' | 'unavailable';
+  department?: string;
+};
 
 export function bangkokHour(date: string, hour: number) {
   return Date.parse(`${date}T00:00:00+07:00`) + hour * HOUR_MS;
@@ -28,11 +32,28 @@ export function bangkokBookingDate(time: number) {
   return new Date(time + 7 * HOUR_MS).toISOString().slice(0, 10);
 }
 
+function getEarliestBookableTime(now: number, cutoffMinute?: number): number {
+  if (cutoffMinute === undefined) return now;
+  const hour = Math.floor(now / HOUR_MS) * HOUR_MS;
+  return now - hour >= (cutoffMinute + 1) * MINUTE_MS ? hour + HOUR_MS : now;
+}
+
 export function getFreeSpans(availability: PortableBookingAvailability, now: number): TimeSpan[] {
+  const earliest = getEarliestBookableTime(now, availability.bookNowCutoffMinute);
   return availability.freeIntervals.map(interval => ({
-    start: Math.max(Date.parse(interval.startTime), now),
+    start: Math.max(Date.parse(interval.startTime), earliest),
     end: Date.parse(interval.endTime),
   })).filter(interval => interval.start < interval.end);
+}
+
+export function getHourlyBookingCardSpans<T extends TimeSpan>(bookings: T[]) {
+  return bookings.map(booking => {
+    const start = Math.floor(booking.start / HOUR_MS) * HOUR_MS;
+    const end = Math.ceil(booking.end / HOUR_MS) * HOUR_MS;
+    // Preserve exact placement for historical bookings that already share an hour.
+    const shared = bookings.some(other => other !== booking && other.start < end && other.end > start);
+    return { booking, interval: shared ? { start: booking.start, end: booking.end } : { start, end } };
+  });
 }
 
 export function getHourFragments(date: string, hour: number, free: TimeSpan[], now: number): FreeFragment[] {
@@ -45,20 +66,22 @@ export function getHourFragments(date: string, hour: number, free: TimeSpan[], n
   });
 }
 
-export function getHourSegments(slot: TimeSpan, free: TimeSpan[], occupied: OccupiedSpan[], now: number): Segment[] {
-  const boundaries = [slot.start, slot.end, now, ...[...free, ...occupied].flatMap(span => [span.start, span.end])];
+export function getHourSegments(slot: TimeSpan, free: TimeSpan[], occupied: OccupiedSpan[], now: number, cutoffMinute?: number): Segment[] {
+  const earliest = getEarliestBookableTime(now, cutoffMinute);
+  const boundaries = [slot.start, slot.end, earliest, ...[...free, ...occupied].flatMap(span => [span.start, span.end])];
   const edges = [...new Set(boundaries.filter(value => value >= slot.start && value <= slot.end))].sort((a, b) => a - b);
   const segments: Segment[] = [];
   for (let index = 0; index < edges.length - 1; index++) {
     const start = edges[index];
     const end = edges[index + 1];
     const booking = occupied.find(span => span.start <= start && span.end >= end);
-    const kind = free.some(span => span.start <= start && span.end >= end) ? 'available'
-      : booking ? booking.ended || booking.end <= now ? 'ended' : 'booked'
-        : end <= now ? 'elapsed' : 'unavailable';
+    const kind = start >= earliest && free.some(span => span.start <= start && span.end >= end) ? 'available'
+      : booking ? booking.ended || booking.end <= now ? 'ended' : booking.start <= now ? 'active' : 'booked'
+        : end <= earliest ? 'elapsed' : 'unavailable';
+    const department = kind === 'booked' ? booking?.department : undefined;
     const previous = segments.at(-1);
-    if (previous?.kind === kind) previous.end = end;
-    else segments.push({ start, end, kind });
+    if (previous?.kind === kind && previous.department === department) previous.end = end;
+    else segments.push({ start, end, kind, ...(department && { department }) });
   }
   return segments;
 }

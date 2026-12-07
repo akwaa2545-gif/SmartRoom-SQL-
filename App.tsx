@@ -85,7 +85,6 @@ import { isBookingNoCheckIn, isBookingRoomInUse } from "./utils/bookingStatus";
 import type { BookingTimeRange } from "./utils/bookingRanges";
 import { bangkokBookingDate, bangkokHour } from "./utils/portableTimeline";
 import { getPortableBookingConfirmation } from "./utils/portableBookingPresentation";
-import type { PortableBookingAction } from "./utils/portableBookingActions";
 import { readDashboardPreferences, saveDashboardPreferences, type RoomFilter } from "./utils/dashboardPreferences";
 import {
   createPortableBooking,
@@ -203,10 +202,10 @@ const isYageoEmail = (email?: string) =>
   /^[^\s@]+@yageo\.com$/i.test((email || "").trim());
 
 const formatBookingTime = (date: Date, language: Language) =>
-  date.toLocaleTimeString(language === "en" ? "en-GB" : localeOf(language), {
-    hour: "2-digit",
+  date.toLocaleTimeString(localeOf(language), {
+    hour: language === "en" ? "numeric" : "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: language === "en" ? "h12" : "h23",
   });
 
 const isFutureBookingDate = (date: Date) => {
@@ -621,7 +620,7 @@ const SmartRoomApplication: React.FC = () => {
   const [portableArchiveUnavailable, setPortableArchiveUnavailable] = useState(false);
   const [dashboardDataAttempt, setDashboardDataAttempt] = useState(0);
   const [portableBookingRefresh, setPortableBookingRefresh] = useState(0);
-  const [ownerBookingAction, setOwnerBookingAction] = useState<{ booking: Booking; action: PortableBookingAction } | null>(null);
+  const [ownerBookingAction, setOwnerBookingAction] = useState<Booking | null>(null);
   const hasDashboardLoadError = roomsStatus === "error" || bookingsStatus === "error";
   const isInitialLoading = roomsStatus === "loading" || bookingsStatus === "loading";
   const retryDashboardLoad = React.useCallback(() => {
@@ -1324,9 +1323,9 @@ const SmartRoomApplication: React.FC = () => {
     [bookings, roomStatusNow],
   );
 
-  const handleRequestBookingCancellation = (booking: Booking, action: PortableBookingAction) => {
+  const handleRequestBookingCancellation = (booking: Booking) => {
     if (!booking.canCancel || !booking.bookingVersion) return;
-    setOwnerBookingAction({ booking, action });
+    setOwnerBookingAction(booking);
   };
 
   const refreshPortableAvailability = () => setPortableBookingRefresh(attempt => attempt + 1);
@@ -1345,9 +1344,7 @@ const SmartRoomApplication: React.FC = () => {
     }));
     refreshPortableAvailability();
     setOwnerBookingAction(null);
-    showNotification(result.action === "ended-early"
-      ? uiText(language, "Booking ended early and the remaining room time was released.", "สิ้นสุดการจองและคืนเวลาที่เหลือแล้ว", "予約を早めに終了し、残りの時間枠を解放しました。", "已提前結束預約並釋出剩餘時段。", "已提前结束预订并释放剩余时段。")
-      : uiText(language, "Booking cancelled and the room time was released.", "ยกเลิกการจองและคืนเวลาจองแล้ว", "予約をキャンセルし、時間枠を解放しました。", "已取消預約並釋出時段。", "已取消预订并释放时段。"), "success");
+    showNotification(uiText(language, "Booking cancelled and the room time was released.", "ยกเลิกการจองและคืนเวลาจองแล้ว", "予約をキャンセルし、時間枠を解放しました。", "已取消預約並釋出時段。", "已取消预订并释放时段。"), "success");
   };
 
 
@@ -2766,7 +2763,7 @@ const SmartRoomApplication: React.FC = () => {
 
       {ownerBookingAction && (
         <BookingOwnerActionDialog
-          {...ownerBookingAction}
+          booking={ownerBookingAction}
           language={language}
           onClose={() => setOwnerBookingAction(null)}
           onRefresh={refreshPortableAvailability}

@@ -237,6 +237,7 @@ export interface PortableBookingAvailability {
   date: string;
   serverTime: string;
   minimums: { advanceMinutes: number; bookNowMinutes: number };
+  bookNowCutoffMinute: number;
   freeIntervals: { startTime: string; endTime: string }[];
 }
 
@@ -259,12 +260,12 @@ export const getPortableActiveAnnouncement = async (page: string, audience: 'gue
 };
 export const cancelPortableBooking = (input: {
   bookingId: string;
-  action: 'cancel' | 'end-early';
+  action: 'cancel';
   bookingVersion: string;
   requestId: string;
 }, signal?: AbortSignal) => request<{
   bookingId: string;
-  action: 'cancelled' | 'ended-early';
+  action: 'cancelled';
   status: PortableBooking['status'];
   endTime: string;
   actualEndTime: string | null;

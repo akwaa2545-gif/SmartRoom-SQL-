@@ -129,11 +129,11 @@ export const TermsModal: React.FC<TermsModalProps> = ({
               <div>
                 <h3 className="font-bold text-sm text-slate-900">{t.ruleFurnitureTitle}</h3>
                 <p className="text-xs text-slate-600 mt-1 font-medium leading-relaxed">{isPortable ? uiText(language,
-                  'Use the room for the booked purpose, keep it clean, and take care of the equipment. From the same browser you booked with, open the booking details to cancel an eligible upcoming booking or end an eligible active booking early. Confirm the action to release the remaining time. Contact an Admin for booking edits or help.',
-                  'ใช้ห้องตามวัตถุประสงค์ที่จอง รักษาความสะอาดและดูแลอุปกรณ์ เปิดรายละเอียดการจองในเบราว์เซอร์ที่ใช้จองเพื่อยกเลิกรายการที่ยังไม่เริ่มหรือคืนเวลาของรายการที่กำลังใช้งานเมื่อระบบอนุญาต ยืนยันการดำเนินการเพื่อเปิดเวลาที่เหลือให้จองได้ ติดต่อผู้ดูแลระบบหากต้องการแก้ไขการจองหรือขอความช่วยเหลือ',
-                  '予約した目的で部屋を使用し、清潔に保ち、設備を大切にしてください。予約時と同じブラウザーで予約の詳細を開くと、対象となる開始前の予約をキャンセルしたり、利用中の予約を早めに終了したりできます。操作を確定すると残り時間が解放されます。予約の変更やサポートは管理者にご連絡ください。',
-                  '請依預約用途使用場地，保持整潔並愛護設備。使用原本預約的瀏覽器開啟預約詳細資料，即可取消符合條件且尚未開始的預約，或提前結束符合條件且使用中的預約。確認操作後即釋出剩餘時段。如需修改預約或協助，請聯絡管理員。',
-                  '请按预订用途使用场地，保持整洁并爱护设备。使用原先预订的浏览器打开预订详情，即可取消符合条件且尚未开始的预订，或提前结束符合条件且使用中的预订。确认操作后即释放剩余时段。如需修改预订或帮助，请联系管理员。') : t.ruleFurnitureDesc}</p>
+                  'Use the room for the booked purpose, keep it clean, and take care of the equipment. Open the details in the same browser you used to book and confirm cancellation to release an eligible upcoming booking. Contact an Admin for booking edits or help.',
+                  'ใช้ห้องตามวัตถุประสงค์ที่จอง รักษาความสะอาดและดูแลอุปกรณ์ เปิดรายละเอียดในเบราว์เซอร์ที่ใช้จองและยืนยันการยกเลิกรายการที่ยังไม่เริ่มเมื่อระบบอนุญาต เพื่อให้ผู้อื่นจองเวลานั้นได้ ติดต่อผู้ดูแลระบบหากต้องการแก้ไขการจองหรือขอความช่วยเหลือ',
+                  '予約した目的で部屋を使用し、清潔に保ち、設備を大切にしてください。予約時と同じブラウザーで予約の詳細を開き、対象となる開始前の予約のキャンセルを確定すると、その時間枠が解放されます。予約の変更やサポートは管理者にご連絡ください。',
+                  '請依預約用途使用場地，保持整潔並愛護設備。使用原本預約的瀏覽器開啟預約詳細資料，確認取消符合條件且尚未開始的預約，即可釋出該時段。如需修改預約或協助，請聯絡管理員。',
+                  '请按预订用途使用场地，保持整洁并爱护设备。使用原先预订的浏览器打开预订详情，确认取消符合条件且尚未开始的预订，即可释放该时段。如需修改预订或帮助，请联系管理员。') : t.ruleFurnitureDesc}</p>
               </div>
             </div>
 

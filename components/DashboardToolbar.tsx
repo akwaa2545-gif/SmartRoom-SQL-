@@ -14,7 +14,7 @@ export function DashboardCurrentTime({ language, dashboardNow, isPortable }: Das
     <div className="flex shrink-0 select-none items-center space-x-1.5 whitespace-nowrap rounded-xl border border-corporate-line bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600">
       <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
       <span>
-        {uiText(language, 'Current Time:', 'เวลาปัจจุบัน:', "現在時刻：", "目前時間：", "当前时间：")} <span className="font-mono font-extrabold text-slate-800 text-xs tracking-wider">{new Date(dashboardNow).toLocaleTimeString(localeOf(language), { hour12: false, ...(isPortable && { timeZone: 'Asia/Bangkok' }) })}</span> {language === 'th' ? 'น.' : ''}
+        {uiText(language, 'Current Time:', 'เวลาปัจจุบัน:', "現在時刻：", "目前時間：", "当前时间：")} <span className="font-mono font-extrabold text-slate-800 text-xs tracking-wider">{new Date(dashboardNow).toLocaleTimeString(localeOf(language), { hourCycle: language === 'en' ? 'h12' : 'h23', ...(isPortable && { timeZone: 'Asia/Bangkok' }) })}</span> {language === 'th' ? 'น.' : ''}
       </span>
     </div>
   );

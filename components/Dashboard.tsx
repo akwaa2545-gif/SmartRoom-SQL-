@@ -11,7 +11,6 @@ import {
   FileText,
   Check,
   X,
-  CircleStop,
   User,
   Lock,
   ShieldAlert,
@@ -21,7 +20,7 @@ import {
   Trash2,
   CheckCircle
 } from 'lucide-react';
-import { TRANSLATIONS, formatTimeString, formatDate, translateText, isRoomClosedAt, isRoomClosedAllDay, formatDepartment, getDepartmentSelectOptions, formatTimeRange, uiText, type Language } from '../translations';
+import { TRANSLATIONS, formatTimeString, formatDate, translateText, isRoomClosedAt, isRoomClosedAllDay, formatDepartment, getDepartmentSelectOptions, formatTimeRange, formatTimeValue, uiText, type Language } from '../translations';
 import { getBookingDepartmentClassForState } from '../bookingVisualStyles';
 import BookingCard from './BookingCard';
 import DashboardToolbar, { DashboardCurrentTime } from './DashboardToolbar';
@@ -38,13 +37,13 @@ import { getPortableLeaderboard, isPortableMailApiEnabled, lookupPortableMailbox
 import { calculateLeaderboardStats, getLeaderboardHonorInfo } from '../utils/leaderboardStats';
 import { groupBookingHours } from '../utils/bookingRanges';
 import { getPortableBookingStatusLabel, hasPortableBookingEndedEarly } from '../utils/portableBookingPresentation';
-import { getPortableBookingAction, type PortableBookingAction } from '../utils/portableBookingActions';
+import { canCancelPortableBooking } from '../utils/portableBookingActions';
 import { getRoomAvailability } from '../utils/roomAvailability';
 import { readVisibleTimeSlotEdges } from '../utils/timelineScroll';
 import { useTimelineDragSelection } from '../utils/useTimelineDragSelection';
 import { fetchAvailabilitySample, readServerTime, usePortableAvailability, type AvailabilitySample } from '../utils/usePortableAvailability';
 import {
-  bangkokBookingDate, bangkokHour, checkPortableSelection, dragFreeFragments, getFreeSpans, getHourFragments, getHourSegments,
+  bangkokBookingDate, bangkokHour, checkPortableSelection, dragFreeFragments, getFreeSpans, getHourFragments, getHourlyBookingCardSpans, getHourSegments,
   getPortableStatusAvailability, HOUR_MS, mergeSelectedFragments, MINUTE_MS, toPortableBookingRanges, type FreeFragment, type TimeSpan,
 } from '../utils/portableTimeline';
 import { MascotAssignments, normalizeMascotEmail } from '../utils/mascots';
@@ -65,7 +64,7 @@ interface DashboardProps {
   maintenanceHistory?: RoomMaintenanceRecord[];
   language: Language;
   onDeleteBooking?: (id: string) => void;
-  onCancelBooking?: (booking: Booking, action: PortableBookingAction) => void;
+  onCancelBooking?: (booking: Booking) => void;
   onConfirmBooking?: (bookingData: any) => Promise<boolean>;
   onUpdateBooking?: (id: string, updatedFields: Partial<Booking>) => Promise<boolean>;
   selectedRoomId: string;
@@ -101,6 +100,12 @@ const Dashboard: React.FC<DashboardProps> = ({
   const t = TRANSLATIONS[language];
   const employeeIdRequirement = uiText(language, 'Employee ID must be exactly 7 digits', 'กรุณากรอกรหัสพนักงานเป็นตัวเลข 7 หลัก', '社員番号は7桁の数字で入力してください。', '員工編號須為 7 位數字。', '员工编号须为 7 位数字。');
   const emailOwnershipPrompt = uiText(language, 'Confirm this is your email.', 'ยืนยันว่าเป็นอีเมลของคุณ', 'ご自身のメールアドレスかご確認ください。', '請確認這是您的電子郵件。', '请确认这是您的邮箱。');
+  const teamsReminderGuide = uiText(language,
+    'Eligible bookings get a Teams reminder 15 min before.',
+    'การจองจะได้รับแจ้งเตือนทาง Teams ล่วงหน้า 15 นาที',
+    '対象の予約は開始15分前に Teams で通知します。',
+    '符合條件的預約會提前 15 分鐘收到 Teams 提醒。',
+    '符合条件的预订会提前 15 分钟收到 Teams 提醒。');
   const isPortable = isPortableMailApiEnabled();
   const getAssignedMascot = (booking: Booking) => {
     if (isPortable) return Object.hasOwn(mascotAssignments, booking.id) ? mascotAssignments[booking.id] : undefined;
@@ -151,7 +156,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   const [title, setTitle] = useState('');
   const [organizer, setOrganizer] = useState('');
   const [department, setDepartment] = useState('');
-  const [isDepartmentManuallySelected, setIsDepartmentManuallySelected] = useState(false);
+  const editedBookingFields = useRef(new Set<'organizer' | 'department' | 'employeeId' | 'deskNumber'>());
   const [employeeId, setEmployeeId] = useState('');
   const [email, setEmail] = useState('');
   const [emailSuggestions, setEmailSuggestions] = useState<YageoMailboxUser[]>([]);
@@ -169,12 +174,12 @@ const Dashboard: React.FC<DashboardProps> = ({
   } | null>(null);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const bookingSubmissionInFlight = useRef(false);
   const [emailConfirmModal, setEmailConfirmModal] = useState<{
     isOpen: boolean;
     title: string;
     message: React.ReactNode;
     onConfirm: () => void;
-    timelineSelection?: TimelineSelection;
   }>({
     isOpen: false,
     title: '',
@@ -271,11 +276,11 @@ const Dashboard: React.FC<DashboardProps> = ({
   }, [rooms, selectedRoomId]);
 
   const fillBookingInfo = (info: ReturnType<typeof readBookingInfo>) => {
+    editedBookingFields.current.clear();
     setRememberedBookingInfo(info);
     setRememberBookingInfo(!!info);
     setOrganizer(info?.organizer ?? '');
     setDepartment(info?.department ?? '');
-    setIsDepartmentManuallySelected(false);
     setEmployeeId(info?.employeeId ?? '');
     setEmail(info?.email ?? '');
     setSelectedEmailUser(null);
@@ -334,12 +339,10 @@ const Dashboard: React.FC<DashboardProps> = ({
         const data = response.data as { users?: YageoMailboxUser[] };
         const directoryUsers = Array.isArray(data.users) ? data.users : [];
         setEmailSuggestions(directoryUsers.slice(0, 10));
-        setIsEmailSuggestionsOpen(true);
       } catch (error) {
         if (emailLookupRequestIdRef.current !== requestId) return;
         console.error('YAGEO mailbox search failed:', error);
         setEmailSuggestions([]);
-        setIsEmailSuggestionsOpen(true);
       } finally {
         if (emailLookupRequestIdRef.current === requestId) {
           setIsEmailLookupLoading(false);
@@ -455,23 +458,7 @@ const Dashboard: React.FC<DashboardProps> = ({
 
   const formatTimeLocal = (d: Date | string, lang: Language) => {
     const dateObj = typeof d === 'string' ? new Date(d) : d;
-    const hours = dateObj.getHours();
-    const minutes = dateObj.getMinutes().toString().padStart(2, '0');
-    if (lang === 'th') {
-      const h = hours.toString().padStart(2, '0');
-      return `${h}:${minutes} น.`;
-    } else {
-      return `${hours.toString().padStart(2, '0')}:${minutes}`;
-    }
-  };
-
-  const formatTimeValue = (hour: number, lang: Language) => {
-    if (lang === 'th') {
-      const h = hour.toString().padStart(2, '0');
-      return `${h}:00 น.`;
-    } else {
-      return `${hour.toString().padStart(2, '0')}:00`;
-    }
+    return formatTimeString(dateObj.toTimeString().slice(0, 5), lang);
   };
 
   const isNoCheckIn = (b: Booking) => isBookingNoCheckIn(b, liveTime);
@@ -504,22 +491,19 @@ const Dashboard: React.FC<DashboardProps> = ({
     return 'bg-amber-100 text-amber-900';
   };
 
-  const renderOwnerAction = (booking: Booking) => {
+  const renderOwnerAction = (booking: Booking, shortLabel = false) => {
     if (!isPortable || !onCancelBooking) return null;
-    const action = getPortableBookingAction(booking, new Date(serverClock ? dashboardNow : Date.now()));
-    if (!action) return null;
-    const Icon = action === 'end-early' ? CircleStop : X;
-    const label = action === 'end-early'
-      ? uiText(language, 'End early', 'คืนเวลาที่เหลือ', '早めに終了', '提前結束', '提前结束')
-      : uiText(language, 'Cancel booking', 'ยกเลิกการจอง', '予約をキャンセル', '取消預約', '取消预订');
+    if (!canCancelPortableBooking(booking, new Date(serverClock ? dashboardNow : Date.now()))) return null;
+    const label = uiText(language, 'Cancel booking', 'ยกเลิกการจอง', '予約をキャンセル', '取消預約', '取消预订');
     return (
       <button
         type="button"
-        onClick={event => { event.stopPropagation(); onCancelBooking(booking, action); }}
-        className="inline-flex max-w-full touch-manipulation items-center gap-1.5 rounded-md border border-rose-200 bg-white/90 px-2 py-1 text-left text-[11px] font-semibold text-rose-700 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rose-500"
+        aria-label={label}
+        onClick={event => { event.stopPropagation(); onCancelBooking(booking); }}
+        className="booking-owner-action inline-flex max-w-full touch-manipulation items-center gap-1.5 rounded-md border border-rose-200 bg-white/90 px-2 py-1 text-left text-[11px] font-semibold text-rose-700 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rose-500"
       >
-        <Icon aria-hidden="true" className="h-3 w-3 shrink-0" />
-        {label}
+        <X aria-hidden="true" className="h-3 w-3 shrink-0" />
+        <span className="booking-owner-action-label">{shortLabel ? t.cancel : label}</span>
       </button>
     );
   };
@@ -541,7 +525,7 @@ const Dashboard: React.FC<DashboardProps> = ({
           showTime={showTime}
           condensed={condensed}
           portableTimeline={portableTimeline}
-          ownerAction={renderOwnerAction(booking)}
+          ownerAction={renderOwnerAction(booking, !showTime)}
           className={honor?.frameClass}
           organizerAdornment={honor && <span title={honor.shortTitle + ' #' + rank}>{honor.icon}</span>}
           mascot={mascot && <AssignedMascot mascotId={mascot} isUsed={state === 'used'} language={language} />}
@@ -764,7 +748,7 @@ const Dashboard: React.FC<DashboardProps> = ({
       const now = roomTimeline.get(displaySelection!.roomId)?.now ?? range.start;
       const start = range.bookNow ? Math.min(range.end, Math.max(range.start, now)) : range.start;
       return { key: range.start, label: formatPortableInterval({ start, end: range.end }, language),
-        durationMinutes: (range.end - start) / MINUTE_MS };
+        durationMinutes: Math.floor(range.end / MINUTE_MS) - Math.floor(start / MINUTE_MS) };
     })
     : groupBookingHours(displaySelection?.hours ?? []).map(({ startHour, endHour }) => ({
       key: startHour, label: formatSelectedRange(startHour, endHour), durationMinutes: (endHour - startHour) * 60,
@@ -774,12 +758,10 @@ const Dashboard: React.FC<DashboardProps> = ({
     [language],
   );
   const formatBookingMinutes = useMemo(
-    () => new Intl.NumberFormat(language, { style: 'unit', unit: 'minute', unitDisplay: 'long', maximumFractionDigits: 2 }).format,
+    () => new Intl.NumberFormat(language, { style: 'unit', unit: 'minute', unitDisplay: 'long' }).format,
     [language],
   );
   const formatBookingDuration = (minutes: number) => isPortable ? formatBookingMinutes(minutes) : formatBookingHours(minutes / 60);
-  const isTimelineEmailConfirmation = !!timelinePanelDetails && emailConfirmModal.isOpen &&
-    emailConfirmModal.timelineSelection === timelinePanelDetails.selection;
   const staleSelectionText = uiText(language,
     'Availability changed. Select the available time again before confirming.',
     'สถานะห้องเปลี่ยนแปลงแล้ว โปรดเลือกช่วงเวลาที่ว่างอีกครั้งก่อนยืนยัน',
@@ -794,13 +776,8 @@ const Dashboard: React.FC<DashboardProps> = ({
       `每個時段請至少選取 ${formatBookingMinutes(portableSelectionIssue.minimum)}。`,
       `每个时段请至少选择 ${formatBookingMinutes(portableSelectionIssue.minimum)}。`)
     : staleSelectionText;
-  useEffect(() => {
-    if (isPortable && isTimelineEmailConfirmation && portableSelectionIssue?.kind === 'stale') {
-      setEmailConfirmModal(previous => ({ ...previous, isOpen: false }));
-    }
-  }, [isPortable, isTimelineEmailConfirmation, portableSelectionIssue?.kind]);
   const confirmEmailText = uiText(language, 'Yes, correct', 'ใช่, ถูกต้อง', "はい、間違いありません", "是，正確", "是，正确");
-  const cancelEmailText = uiText(language, 'No, let me check', 'ไม่ใช่, ตรวจสอบอีกครั้ง', "いいえ、確認します", "否，我要再確認", "否，我要再确认");
+  const dismissEmailText = uiText(language, 'Back to booking form', 'กลับไปยังแบบฟอร์มการจอง', '予約フォームに戻る', '返回預約表單', '返回预订表单');
   const dismissEmailConfirmation = () => setEmailConfirmModal(prev => ({ ...prev, isOpen: false }));
 
   // Single Room Detail Sub-State Helpers
@@ -937,10 +914,34 @@ const Dashboard: React.FC<DashboardProps> = ({
     [user.jobTitle, user.department].map(value => value?.trim()).filter(Boolean).join(' - ')
   );
 
+  const clearUneditedMailboxFields = () => {
+    const edited = editedBookingFields.current;
+    if (!edited.has('organizer')) setOrganizer('');
+    if (!edited.has('department')) setDepartment('');
+    if (!edited.has('employeeId')) setEmployeeId('');
+    if (!edited.has('deskNumber')) setDeskNumber('');
+  };
+
   const handleSelectEmailSuggestion = (user: YageoMailboxUser) => {
     const selectedEmail = getMailboxEmail(user);
     if (!selectedEmail) return;
     const mailboxDepartment = getMailboxDepartmentValue(user.department);
+    const applyMailbox = () => {
+      const edited = editedBookingFields.current;
+      setSelectedEmailUser(user);
+      setEmail(selectedEmail);
+      if (!timelineRoom || !edited.has('organizer')) setOrganizer(getMailboxFirstName(user));
+      if (!timelineRoom || !edited.has('department')) setDepartment(mailboxDepartment);
+      if (!timelineRoom || !edited.has('employeeId')) setEmployeeId('');
+      if (!timelineRoom || !edited.has('deskNumber')) setDeskNumber('');
+      setEmailSuggestions([]);
+      setIsEmailSuggestionsOpen(false);
+      setBookingError(null);
+    };
+    if (timelineRoom) {
+      applyMailbox();
+      return;
+    }
 
     const emailCard = (
       <div className="mt-3 flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 shadow-sm text-left">
@@ -965,7 +966,6 @@ const Dashboard: React.FC<DashboardProps> = ({
 
     setEmailConfirmModal({
       isOpen: true,
-      timelineSelection: timelineRoom ? timelineSelection ?? undefined : undefined,
       title: uiText(language, 'Confirm Your Email', 'ยืนยันอีเมลของคุณ', "メールアドレスを確認", "確認您的電子郵件", "确认您的电子邮箱"),
       message: (
         <div className="space-y-4">
@@ -976,17 +976,8 @@ const Dashboard: React.FC<DashboardProps> = ({
         </div>
       ),
       onConfirm: () => {
-        setSelectedEmailUser(user);
-        setEmail(selectedEmail);
-        setOrganizer(getMailboxFirstName(user));
-        setDepartment(mailboxDepartment);
-        setEmployeeId('');
-        setDeskNumber('');
-        setIsDepartmentManuallySelected(false);
-        setEmailSuggestions([]);
-        setIsEmailSuggestionsOpen(false);
-        setBookingError(null);
-        setEmailConfirmModal(prev => ({ ...prev, isOpen: false }));
+        applyMailbox();
+        dismissEmailConfirmation();
       }
     });
   };
@@ -1013,7 +1004,8 @@ const Dashboard: React.FC<DashboardProps> = ({
   };
 
   const executeSubmitBooking = async (normalizedEmail: string) => {
-    if (!bookingRoom || !onConfirmBooking) return;
+    if (!bookingRoom || !onConfirmBooking || bookingSubmissionInFlight.current) return;
+    bookingSubmissionInFlight.current = true;
     setIsSubmitting(true);
     try {
       let ranges = groupBookingHours(bookingHours).map(({ startHour, endHour }) => {
@@ -1028,7 +1020,6 @@ const Dashboard: React.FC<DashboardProps> = ({
         const fresh = await fetchAvailabilitySample(timelineRoom.id, dateStr, AbortSignal.timeout(15_000));
         if (!selectedPortableRanges.length || checkPortableSelection(selectedPortableRanges, fresh.data, readServerTime(fresh))) {
           portableAvailability.refresh();
-          dismissEmailConfirmation();
           setBookingError(staleSelectionText);
           return;
         }
@@ -1062,23 +1053,20 @@ const Dashboard: React.FC<DashboardProps> = ({
         setIsDetailsModalOpen(false);
         setBookingError(null);
       } else {
-        if (isPortable && timelineRoom) {
-          portableAvailability.refresh();
-          dismissEmailConfirmation();
-        }
+        if (isPortable && timelineRoom) portableAvailability.refresh();
         setBookingError(uiText(language, "Unable to complete booking. Please check the email, selected times, and room availability.", "ไม่สามารถจองได้ กรุณาตรวจสอบอีเมล ช่วงเวลา และสถานะห้อง", "予約できませんでした。メールアドレス、選択した時間、会議室の空き状況を確認してください。", "無法完成預約，請確認電子郵件、所選時段與會議室是否可用。", "无法完成预订，请确认电子邮箱、所选时段和会议室是否可用。"));
       }
     } catch (err: any) {
-      if (isPortable && timelineRoom) dismissEmailConfirmation();
       setBookingError(err.message || uiText(language, "Error occurred during booking", "เกิดข้อผิดพลาดระหว่างการจอง", "予約中にエラーが発生しました。", "預約時發生錯誤。", "预订时发生错误。"));
     } finally {
+      bookingSubmissionInFlight.current = false;
       setIsSubmitting(false);
     }
   };
 
   const handleInlineSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!onConfirmBooking || !bookingRoom || dragPreview) return;
+    if (!onConfirmBooking || !bookingRoom || dragPreview || isSubmitting || bookingSubmissionInFlight.current) return;
 
     const usesPortableSelection = isPortable && !!timelineRoom;
     if (!usesPortableSelection && bookingHours.length === 0) {
@@ -1150,6 +1138,11 @@ const Dashboard: React.FC<DashboardProps> = ({
 
     setBookingError(null);
 
+    if (timelineRoom) {
+      await executeSubmitBooking(normalizedEmail);
+      return;
+    }
+
     setIsSubmitting(true);
     let verifiedEmailUser: YageoMailboxUser;
     try {
@@ -1185,7 +1178,6 @@ const Dashboard: React.FC<DashboardProps> = ({
 
     setEmailConfirmModal({
       isOpen: true,
-      timelineSelection: timelineRoom ? timelineSelection ?? undefined : undefined,
       title: isPortable
         ? uiText(language, 'Confirm your email address', 'ยืนยันที่อยู่อีเมลของคุณ', 'メールアドレスを確認', '確認您的電子郵件地址', '确认您的电子邮箱地址')
         : uiText(language, 'Verify Booker Email', 'ยืนยันอีเมลของคุณ', "予約者のメールアドレスを確認", "驗證預約人電子郵件", "验证预订人电子邮箱"),
@@ -1268,102 +1260,10 @@ const Dashboard: React.FC<DashboardProps> = ({
         </div>
       )}
 
-      {/* Form Fields */}
-      <div className={isTimelineBooking ? 'order-3 timeline-floating-field' : 'order-3'}>
-        {renderFieldLabel('purpose', t.meetingTitle)}
-        <input
-          id={fieldId('purpose')}
-          type="text"
-          required
-          value={title}
-          data-filled={isTimelineBooking ? title !== '' : undefined}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder={isTimelineBooking ? undefined : uiText(language, 'Meeting', 'ประชุม', "会議", "會議", "会议")}
-          className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 font-medium text-slate-800"
-        />
-      </div>
-
-      <div className="order-4 grid grid-cols-2 gap-3">
-        <div className={floatingFieldClass}>
-          {renderFieldLabel('organizer', t.organizerName)}
-          <input
-            id={fieldId('organizer')}
-            type="text"
-            required
-            value={organizer}
-            data-filled={isTimelineBooking ? organizer !== '' : undefined}
-            onChange={(e) => setOrganizer(e.target.value)}
-            placeholder={isTimelineBooking ? undefined : uiText(language, 'Name', 'Name', "氏名", "姓名", "姓名")}
-            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 font-medium text-slate-800"
-          />
-        </div>
-        <div className={isTimelineBooking ? 'timeline-floating-field timeline-department-field' : undefined}>
-          {renderFieldLabel('department', t.department)}
-          {isTimelineBooking ? (
-            <BookingDepartmentDropdown
-              id="timeline-booking-department"
-              value={department}
-              options={getDepartmentSelectOptions(DEPARTMENTS)}
-              onChange={value => {
-                setDepartment(value);
-                setIsDepartmentManuallySelected(true);
-              }}
-            />
-          ) : (
-            <select
-              required
-              value={department}
-              onChange={(e) => {
-                setDepartment(e.target.value);
-                setIsDepartmentManuallySelected(true);
-              }}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 font-semibold text-slate-800"
-            >
-              <option value="">-- {t.selectDept} --</option>
-              {getDepartmentSelectOptions(DEPARTMENTS).map(({ value, label }) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-          )}
-        </div>
-      </div>
-
-      <div className="order-5 grid grid-cols-2 gap-3">
-        <div className={floatingFieldClass}>
-          {renderFieldLabel('employee-id', isTimelineBooking
-            ? uiText(language, 'Employee ID', 'รหัสพนักงาน', '社員番号', '員工編號', '员工编号')
-            : uiText(language, 'Employee ID (7 digits)', 'รหัสพนักงาน (ตัวเลข 7 หลัก)', '社員番号（7桁）', '員工編號（7 位）', '员工编号（7 位）'))}
-          <input
-            id={fieldId('employee-id')}
-            type="text"
-            required
-            maxLength={7}
-            aria-describedby={isTimelineBooking ? 'timeline-booking-employee-id-requirement' : undefined}
-            value={employeeId}
-            data-filled={isTimelineBooking ? employeeId !== '' : undefined}
-            onChange={(e) => setEmployeeId(e.target.value.replace(/\D/g, ''))}
-            placeholder={isTimelineBooking ? undefined : '#######'}
-            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 font-medium text-slate-800"
-          />
-          {isTimelineBooking && <span id="timeline-booking-employee-id-requirement" className="sr-only">{employeeIdRequirement}</span>}
-        </div>
-        <div className={floatingFieldClass}>
-          {renderFieldLabel('desk-number', t.deskNumber)}
-          <input
-            id={fieldId('desk-number')}
-            type="text"
-            required
-            maxLength={4}
-            value={deskNumber}
-            data-filled={isTimelineBooking ? deskNumber !== '' : undefined}
-            onChange={(e) => setDeskNumber(e.target.value.replace(/\D/g, ''))}
-            placeholder={isTimelineBooking ? undefined : '####'}
-            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 font-medium text-slate-800"
-          />
-        </div>
-      </div>
-
-      <div className={isTimelineBooking ? 'relative order-2 timeline-floating-field' : 'relative order-2'}>
+      <div className={isTimelineBooking ? 'relative order-2 timeline-floating-field' : 'relative order-2'}
+        onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setIsEmailSuggestionsOpen(false);
+        }}>
         {renderFieldLabel('email', uiText(language, 'YAGEO Email', 'อีเมล YAGEO', "YAGEOメールアドレス", "YAGEO 電子郵件", "YAGEO 电子邮箱"))}
         <input
           id={fieldId('email')}
@@ -1374,19 +1274,23 @@ const Dashboard: React.FC<DashboardProps> = ({
           value={email}
           data-filled={isTimelineBooking ? email !== '' : undefined}
           onChange={(e) => {
-            if (selectedEmailUser || email === rememberedBookingInfo?.email) {
+            if (isTimelineBooking) {
+              const mailbox = selectedEmailUser ? getMailboxEmail(selectedEmailUser) : rememberedBookingInfo?.email;
+              if (mailbox && email.trim().toLowerCase() === mailbox.trim().toLowerCase() &&
+                  e.target.value.trim().toLowerCase() !== mailbox.trim().toLowerCase()) {
+                clearUneditedMailboxFields();
+              }
+            } else if (selectedEmailUser || email === rememberedBookingInfo?.email) {
               setOrganizer('');
               setEmployeeId('');
               setDeskNumber('');
             }
             setSelectedEmailUser(null);
-            setDepartment('');
-            setIsDepartmentManuallySelected(false);
+            if (!isTimelineBooking) setDepartment('');
             setEmail(e.target.value);
             setIsEmailSuggestionsOpen(e.target.value.trim().length >= 1);
           }}
           onFocus={() => setIsEmailSuggestionsOpen(!selectedEmailUser && email !== rememberedBookingInfo?.email && email.trim().length >= 1)}
-          onBlur={() => window.setTimeout(() => setIsEmailSuggestionsOpen(false), 150)}
           placeholder={isTimelineBooking ? undefined : '@yageo.com'}
           role="combobox"
           aria-expanded={isEmailSuggestionsOpen}
@@ -1414,6 +1318,7 @@ const Dashboard: React.FC<DashboardProps> = ({
             <button
               type="button"
               onClick={() => {
+                if (isTimelineBooking) clearUneditedMailboxFields();
                 setSelectedEmailUser(null);
                 setEmail('');
                 setEmailSuggestions([]);
@@ -1446,10 +1351,8 @@ const Dashboard: React.FC<DashboardProps> = ({
                     key={mailboxEmail}
                     type="button"
                     role="option"
-                    onMouseDown={(event) => {
-                      event.preventDefault();
-                      handleSelectEmailSuggestion(user);
-                    }}
+                    onMouseDown={event => event.preventDefault()}
+                    onClick={() => handleSelectEmailSuggestion(user)}
                     className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-indigo-50 focus:bg-indigo-50 focus:outline-none"
                   >
                     <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-slate-900 text-[11px] font-black text-white">
@@ -1478,6 +1381,110 @@ const Dashboard: React.FC<DashboardProps> = ({
         )}
       </div>
 
+      {/* Form Fields */}
+      <div className={isTimelineBooking ? 'order-3 timeline-floating-field' : 'order-3'}>
+        {renderFieldLabel('purpose', t.meetingTitle)}
+        <input
+          id={fieldId('purpose')}
+          type="text"
+          required
+          value={title}
+          data-filled={isTimelineBooking ? title !== '' : undefined}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder={isTimelineBooking ? undefined : uiText(language, 'Meeting', 'ประชุม', "会議", "會議", "会议")}
+          className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 font-medium text-slate-800"
+        />
+      </div>
+
+      <div className="order-4 grid grid-cols-2 gap-3">
+        <div className={floatingFieldClass}>
+          {renderFieldLabel('organizer', t.organizerName)}
+          <input
+            id={fieldId('organizer')}
+            type="text"
+            required
+            value={organizer}
+            data-filled={isTimelineBooking ? organizer !== '' : undefined}
+            onChange={(e) => {
+              editedBookingFields.current.add('organizer');
+              setOrganizer(e.target.value);
+            }}
+            placeholder={isTimelineBooking ? undefined : uiText(language, 'Name', 'Name', "氏名", "姓名", "姓名")}
+            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 font-medium text-slate-800"
+          />
+        </div>
+        <div className={isTimelineBooking ? 'timeline-floating-field timeline-department-field' : undefined}>
+          {renderFieldLabel('department', t.department)}
+          {isTimelineBooking ? (
+            <BookingDepartmentDropdown
+              id="timeline-booking-department"
+              value={department}
+              options={getDepartmentSelectOptions(DEPARTMENTS)}
+              onChange={value => {
+                setDepartment(value);
+                editedBookingFields.current.add('department');
+              }}
+            />
+          ) : (
+            <select
+              required
+              value={department}
+              onChange={(e) => {
+                setDepartment(e.target.value);
+                editedBookingFields.current.add('department');
+              }}
+              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 font-semibold text-slate-800"
+            >
+              <option value="">-- {t.selectDept} --</option>
+              {getDepartmentSelectOptions(DEPARTMENTS).map(({ value, label }) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          )}
+        </div>
+      </div>
+
+      <div className="order-5 grid grid-cols-2 gap-3">
+        <div className={floatingFieldClass}>
+          {renderFieldLabel('employee-id', isTimelineBooking
+            ? uiText(language, 'Employee ID', 'รหัสพนักงาน', '社員番号', '員工編號', '员工编号')
+            : uiText(language, 'Employee ID (7 digits)', 'รหัสพนักงาน (ตัวเลข 7 หลัก)', '社員番号（7桁）', '員工編號（7 位）', '员工编号（7 位）'))}
+          <input
+            id={fieldId('employee-id')}
+            type="text"
+            required
+            maxLength={7}
+            aria-describedby={isTimelineBooking ? 'timeline-booking-employee-id-requirement' : undefined}
+            value={employeeId}
+            data-filled={isTimelineBooking ? employeeId !== '' : undefined}
+            onChange={(e) => {
+              editedBookingFields.current.add('employeeId');
+              setEmployeeId(e.target.value.replace(/\D/g, ''));
+            }}
+            placeholder={isTimelineBooking ? undefined : '#######'}
+            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 font-medium text-slate-800"
+          />
+          {isTimelineBooking && <span id="timeline-booking-employee-id-requirement" className="sr-only">{employeeIdRequirement}</span>}
+        </div>
+        <div className={floatingFieldClass}>
+          {renderFieldLabel('desk-number', t.deskNumber)}
+          <input
+            id={fieldId('desk-number')}
+            type="text"
+            required
+            maxLength={4}
+            value={deskNumber}
+            data-filled={isTimelineBooking ? deskNumber !== '' : undefined}
+            onChange={(e) => {
+              editedBookingFields.current.add('deskNumber');
+              setDeskNumber(e.target.value.replace(/\D/g, ''));
+            }}
+            placeholder={isTimelineBooking ? undefined : '####'}
+            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 font-medium text-slate-800"
+          />
+        </div>
+      </div>
+
       <div className="order-6 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-xs">
         <label className="inline-flex items-center gap-2 font-medium text-slate-700">
           <input
@@ -1504,6 +1511,12 @@ const Dashboard: React.FC<DashboardProps> = ({
           >
             {t.clearRememberedBookingInfo}
           </button>
+        )}
+        {isTimelineBooking && (
+          <div className="w-full space-y-1 leading-relaxed text-slate-600">
+            <p>{emailOwnershipPrompt}</p>
+            <p>{teamsReminderGuide}</p>
+          </div>
         )}
       </div>
 
@@ -1656,7 +1669,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                   <div
                     key={room.id}
                     onClick={() => openRoomTimeline(room.id)}
-                    className="group/room-card bg-white rounded-xl shadow-surface border border-corporate-line overflow-hidden transition-all duration-300 flex flex-col min-h-[460px] h-auto text-slate-800 cursor-pointer hover:border-corporate-input hover:scale-[1.015] relative"
+                    className="group/room-card bg-white rounded-xl shadow-surface border border-corporate-line overflow-hidden transition-colors duration-300 flex flex-col min-h-[460px] h-auto text-slate-800 cursor-pointer hover:border-corporate-input relative"
                   >
                     <div
                       className="relative h-32 overflow-hidden flex-shrink-0 z-0"
@@ -1706,7 +1719,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                     </div>
 
                     {/* Amenities & Dynamic Details */}
-                    <div className="p-3.5 flex-1 flex flex-col justify-between overflow-hidden">
+                    <div className="p-3.5 flex-1 flex flex-col justify-between">
                       <div>
                         {/* Key-Value details */}
                         {room.amenities && room.amenities.length > 0 && (
@@ -1744,9 +1757,9 @@ const Dashboard: React.FC<DashboardProps> = ({
                             </div>
                           ) : (
                             <div className="relative">
-                              <div className={`space-y-1.5 transition-all duration-300 ease-out ${
+                              <div className={`space-y-1.5 ${
                                 sortedItineraryItems.length > 2
-                                  ? 'max-h-[140px] group-hover/room-card:max-h-[520px] overflow-y-auto pr-1'
+                                  ? 'max-h-[140px] overflow-y-auto pr-1 group-hover/room-card:max-h-none group-hover/room-card:overflow-visible group-focus-within/room-card:max-h-none group-focus-within/room-card:overflow-visible'
                                   : 'max-h-none'
                               }`}>
                                 {sortedItineraryItems.map(item => {
@@ -1772,7 +1785,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                                 })}
                               </div>
                               {sortedItineraryItems.length > 2 && (
-                                <div className="pt-1.5 text-center group-hover/room-card:hidden transition-all duration-200">
+                                <div className="pt-1.5 text-center group-hover/room-card:hidden group-focus-within/room-card:hidden">
                                   <span className="inline-flex items-center gap-1 text-[9.5px] font-bold text-brand-600 bg-brand-50/90 border border-brand-200/60 px-2 py-0.5 rounded-full shadow-2xs animate-pulse">
                                     <span>+{sortedItineraryItems.length - 2} {uiText(language, 'more (hover to view)', 'รายการ (วางเมาส์เพื่อดู)', "件（カーソルを合わせて表示）", "筆（懸停查看）", "条（悬停查看）")}</span>
                                     <span className="text-[9px]">▾</span>
@@ -1849,8 +1862,10 @@ const Dashboard: React.FC<DashboardProps> = ({
                           start: Math.max(gridStart, +booking.startTime),
                           end: Math.min(gridEnd, +booking.endTime, booking.actualEndTime ? +booking.actualEndTime : Infinity),
                           ended: Boolean(booking.actualEndTime),
+                          department: booking.department,
                         })).filter(interval => interval.start < interval.end)
                         .sort((left, right) => left.start - right.start) : [];
+                      const portableCards = getHourlyBookingCardSpans(portableBookings);
                       const row1Cells = isPortable ? [] : hours.map(hour => {
                         const { status, booking, isPast, closureCheck } = getTimelineSlot(room, hour);
                         const isClosedHour = closureCheck.closed;
@@ -1895,7 +1910,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                               const end = start + HOUR_MS;
                               const now = portableSchedule?.now ?? +liveTime;
                               const occupied = portableBookings.filter(interval => interval.start < end && interval.end > start);
-                              const cardBookings = occupied.filter(interval => interval.start >= start);
+                              const cardBookings = portableCards.filter(card => card.interval.start >= start && card.interval.start < end);
                               const fragments = portableSchedule?.fragments.filter(fragment => fragment.hour === hour) ?? [];
                               const selected = dragPreview?.roomId === room.id
                                 ? resolveFragments(room.id, dragPreview.hours)
@@ -1903,19 +1918,20 @@ const Dashboard: React.FC<DashboardProps> = ({
                               return <React.Fragment key={hour}><PortableTimelineCell
                                 roomName={room.name} slot={{ start, end }} language={language} disabled={isSubmitting}
                                 fragments={fragments}
-                                segments={getHourSegments({ start, end }, portableSchedule?.free ?? [], occupied, now)}
+                                segments={getHourSegments({ start, end }, portableSchedule?.free ?? [], occupied, now,
+                                  portableSchedule?.sample?.data.bookNowCutoffMinute)}
                                 selected={selected}
                                 occupied={occupied.length > 0}
-                                cards={cardBookings.map(interval => {
+                                cards={cardBookings.map(({ booking: { booking }, interval }) => {
                                   const firstHour = Math.floor((interval.start - gridStart) / HOUR_MS) + hours[0];
                                   const lastHour = Math.ceil((interval.end - gridStart) / HOUR_MS) + hours[0] - 1;
                                   const hasFreeLane = portableSchedule?.fragments.some(fragment =>
                                     fragment.hour >= firstHour && fragment.hour <= lastHour && needsPortableFragmentLane(fragment)) ?? false;
                                   return {
-                                    id: interval.booking.id,
+                                    id: booking.id,
                                     interval,
                                     hasFreeLane,
-                                    content: renderBookingCard(interval.booking, {
+                                    content: renderBookingCard(booking, {
                                       condensed: occupied.length > 1 || fragments.length > 0,
                                       portableTimeline: true,
                                     }),
@@ -2084,15 +2100,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                           </p>
                         </section>
                       )}
-                      {isTimelineEmailConfirmation ? (
-                        <section className="space-y-3 px-5 py-4">
-                          <h4 className="text-sm font-bold text-slate-900">{emailConfirmModal.title}</h4>
-                          {emailConfirmModal.message}
-                          <button type="button" onClick={dismissEmailConfirmation} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                            {cancelEmailText}
-                          </button>
-                        </section>
-                      ) : renderBookingForm(true)}
+                      {renderBookingForm(true)}
                     </div>
                     <footer className="grid shrink-0 grid-cols-2 gap-2 border-t border-corporate-line bg-corporate-field px-4 py-2.5">
                       <button
@@ -2104,10 +2112,9 @@ const Dashboard: React.FC<DashboardProps> = ({
                         {t.clearSelection}
                       </button>
                       <button
-                        type={isTimelineEmailConfirmation ? 'button' : 'submit'}
-                        form={isTimelineEmailConfirmation ? undefined : 'timeline-booking-form'}
+                        type="submit"
+                        form="timeline-booking-form"
                         disabled={isSubmitting || !!dragPreview || !isTimelineSelectionAvailable}
-                        onClick={isTimelineEmailConfirmation ? emailConfirmModal.onConfirm : undefined}
                         className="flex items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-2 py-2.5 text-xs font-bold text-white transition-colors hover:bg-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:opacity-50"
                       >
                         {isSubmitting ? (
@@ -2115,7 +2122,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                         ) : (
                           <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         )}
-                        {isTimelineEmailConfirmation ? confirmEmailText : t.proceedToBook}
+                        {t.proceedToBook}
                       </button>
                     </footer>
                   </aside>
@@ -2486,13 +2493,14 @@ const Dashboard: React.FC<DashboardProps> = ({
           </div>
         </div>
       )}
-      {emailConfirmModal.isOpen && !emailConfirmModal.timelineSelection && (
+      {emailConfirmModal.isOpen && (
         <ConfirmationModal
           isOpen={emailConfirmModal.isOpen}
           title={emailConfirmModal.title}
           message={emailConfirmModal.message}
           confirmText={confirmEmailText}
-          cancelText={cancelEmailText}
+          cancelText={dismissEmailText}
+          showCancelButton={false}
           onConfirm={emailConfirmModal.onConfirm}
           onCancel={dismissEmailConfirmation}
         />

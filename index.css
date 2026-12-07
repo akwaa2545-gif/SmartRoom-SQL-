@@ -69,10 +69,6 @@ body {
     transition-timing-function: ease, ease, step-start;
   }
 }
-.booking-card-popover {
-  overflow-wrap: anywhere;
-  animation: booking-card-popover-in 150ms ease-out;
-}
 .booking-card-information {
   gap: 0.25rem;
 }
@@ -119,7 +115,7 @@ body {
 .booking-card-inline-details {
   display: contents;
 }
-.booking-card-compact .booking-card-inline-details {
+.booking-card-compact .booking-card-inline-details:not(:has(.booking-card-desk-action)) {
   display: none;
 }
 @container booking-slot (min-height: 5.5rem) {
@@ -206,11 +202,6 @@ body {
   .booking-card-portable-timeline .booking-card-inline-details {
     display: contents;
   }
-  .booking-card-portable-timeline .booking-info-purpose button::after {
-    position: absolute;
-    inset: 0;
-    content: "";
-  }
   @container portable-booking (max-width: 9rem) or (max-height: 5.25rem) {
     .booking-card-portable-timeline .booking-card-information {
       justify-content: flex-start;
@@ -219,7 +210,8 @@ body {
       flex: none;
       min-height: 15px;
     }
-    .booking-card-portable-timeline :is(.booking-card-organizer, .booking-card-inline-details) {
+    .booking-card-portable-timeline .booking-card-organizer,
+    .booking-card-portable-timeline .booking-card-inline-details .booking-info-row:not(.booking-card-desk-action) {
       display: none;
     }
     .booking-card-portable-timeline .booking-card-summary-time {
@@ -237,6 +229,12 @@ body {
     .booking-card-portable-timeline .booking-info-purpose > svg {
       display: none;
     }
+    .booking-card-desk-action .booking-owner-action {
+      padding-inline: 2px;
+    }
+    .booking-card-desk-action .booking-owner-action-label {
+      display: none;
+    }
   }
   @container portable-booking (max-width: 2rem) {
     .booking-card-portable-timeline .booking-card-summary-time {
@@ -244,16 +242,9 @@ body {
     }
   }
 }
-@keyframes booking-card-popover-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
 @media (prefers-reduced-motion: reduce) {
   .booking-card-expansion {
     transition: none;
-  }
-  .booking-card-popover {
-    animation: none;
   }
 }
 .booking-it-neon {
@@ -858,6 +849,7 @@ body {
   .dashboard-status-content {
     flex: 1;
     min-height: 0;
+    grid-auto-rows: max-content;
     align-content: start;
     overflow: auto;
   }

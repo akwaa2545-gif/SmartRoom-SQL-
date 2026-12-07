@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Room, Booking, BookingStatus } from '../types';
 import { X, Calendar, Clock, User, AlertCircle, Building2, IdCard, Trash2 } from 'lucide-react';
-import { TRANSLATIONS, formatDate, formatTimeValue, translateText, isRoomClosedAt, formatDepartment, getDepartmentSelectOptions, type Language, uiText } from '../translations';
+import { TRANSLATIONS, formatDate, formatTimeRange, formatTimeValue, translateText, isRoomClosedAt, formatDepartment, getDepartmentSelectOptions, type Language, uiText } from '../translations';
 import { getBookingDepartmentClass, getBookingDepartmentDotClass } from '../bookingVisualStyles';
 import { BOOKABLE_HOURS, BOOKING_START_HOUR, BOOKING_END_HOUR } from '../constants';
 
@@ -179,6 +179,8 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
 
     // Generate bookable blocks from 07:00 to 19:00.
     const hours = BOOKABLE_HOURS;
+    const formatHourRange = (start: number, end: number) =>
+        formatTimeRange(`${String(start).padStart(2, '0')}:00`, `${String(end).padStart(2, '0')}:00`, language);
 
     const getSelectedRangesStr = (hoursArray: number[]) => {
         if (hoursArray.length === 0) return '';
@@ -192,12 +194,12 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
             if (sorted[i] === end) {
                 end = sorted[i] + 1;
             } else {
-                ranges.push(`${start.toString().padStart(2, '0')}:00 - ${end.toString().padStart(2, '0')}:00`);
+                ranges.push(formatHourRange(start, end));
                 start = sorted[i];
                 end = sorted[i] + 1;
             }
         }
-        ranges.push(`${start.toString().padStart(2, '0')}:00 - ${end.toString().padStart(2, '0')}:00`);
+        ranges.push(formatHourRange(start, end));
         return ranges.join(', ');
     };
 
@@ -288,7 +290,7 @@ const BookingModal: React.FC<BookingModalProps> = ({ room, existingBookings, isO
                 <div className="bg-slate-50 border-b md:border-b-0 md:border-r border-slate-200 p-4 sm:p-6 md:w-5/12 max-h-[36dvh] md:max-h-none overflow-hidden flex flex-col flex-shrink-0 md:flex-shrink">
                     <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider mb-2 flex items-center flex-shrink-0">
                         <Clock className="w-4 h-4 mr-2 text-brand-500" />
-                        {t.availabilityLabel} ({String(BOOKING_START_HOUR).padStart(2, '0')}:00 - {String(BOOKING_END_HOUR).padStart(2, '0')}:00)
+                        {t.availabilityLabel} ({formatHourRange(BOOKING_START_HOUR, BOOKING_END_HOUR)})
                     </h3>
                     <p className="text-xs text-slate-500 mb-4 font-semibold border-b border-slate-250 pb-2 flex-shrink-0">
                         {formatDate(selectedDateObj, language)}

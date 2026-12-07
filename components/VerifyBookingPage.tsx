@@ -47,9 +47,9 @@ const VerifyBookingPage: React.FC<VerifyBookingPageProps> = ({ language }) => {
 
   const formatLocal = (date: Date) => {
     const time = date.toLocaleTimeString(localeOf(language), {
-      hour: '2-digit',
+      hour: language === 'en' ? 'numeric' : '2-digit',
       minute: '2-digit',
-      hour12: false,
+      hourCycle: language === 'en' ? 'h12' : 'h23',
     });
     return `${formatDate(date, language)} ${time}`;
   };

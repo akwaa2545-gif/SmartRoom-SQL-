@@ -37,24 +37,16 @@ export const uiText = (language: Language, english: string, thai: string, japane
 
 export const localeOf = (language: Language) => language === 'th' ? 'th-TH' : language === 'en' ? 'en-US' : language;
 
-export const formatTimeValue = (hour: number, language: Language): string => {
-  if (language !== "th") {
-    return `${hour.toString().padStart(2, "0")}:00`;
-  } else {
-    return `${hour.toString().padStart(2, "0")}:00 น.`;
-  }
-};
+export const formatTimeValue = (hour: number, language: Language): string =>
+  formatTimeString(`${hour}:00`, language);
 
 export const formatTimeString = (timeStr: string, language: Language): string => {
   if (!timeStr) return "";
   const parts = timeStr.split(":");
   const hours = parseInt(parts[0], 10);
   const minutes = parts[1] || "00";
-  if (language !== "th") {
-    return `${hours.toString().padStart(2, "0")}:${minutes}`;
-  } else {
-    return `${hours.toString().padStart(2, "0")}:${minutes} น.`;
-  }
+  if (language === 'en') return `${hours % 12 || 12}:${minutes} ${hours % 24 < 12 ? 'AM' : 'PM'}`;
+  return `${hours.toString().padStart(2, "0")}:${minutes}${language === 'th' ? ' น.' : ''}`;
 };
 
 export const formatTimeRange = (
@@ -74,17 +66,8 @@ export const formatTimeRange = (
   const startStr = getHHMM(start);
   const endStr = getHHMM(end);
 
-  if (language !== "th") {
-    const formatSingle = (hhmmStr: string) => {
-      const parts = hhmmStr.split(":");
-      const hours = parseInt(parts[0], 10);
-      const minutes = parts[1] || "00";
-      return `${hours.toString().padStart(2, "0")}:${minutes}`;
-    };
-    return `${formatSingle(startStr)} - ${formatSingle(endStr)}`;
-  } else {
-    return `${startStr} - ${endStr} น.`;
-  }
+  if (language === 'th') return `${startStr} - ${endStr} น.`;
+  return `${formatTimeString(startStr, language)} - ${formatTimeString(endStr, language)}`;
 };
 
 export const formatDate = (date: Date, language: Language, options: Intl.DateTimeFormatOptions = {}): string => {

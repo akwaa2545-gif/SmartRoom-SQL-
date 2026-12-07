@@ -3,14 +3,13 @@ import { createPortal } from 'react-dom';
 import { AlertCircle, LoaderCircle } from 'lucide-react';
 import { formatDate, formatTimeRange, uiText, type Language } from '../translations';
 import type { Booking } from '../types';
-import { getPortableBookingActionFailure, type PortableBookingAction } from '../utils/portableBookingActions';
+import { getPortableBookingActionFailure } from '../utils/portableBookingActions';
 import { cancelPortableBooking } from '../utils/portableMailApi';
 
 export type BookingOwnerActionResult = Awaited<ReturnType<typeof cancelPortableBooking>>;
 
 interface Props {
   booking: Booking;
-  action: PortableBookingAction;
   language: Language;
   onClose: () => void;
   onRefresh: () => void;
@@ -19,7 +18,7 @@ interface Props {
 
 type State = 'ready' | 'submitting' | ReturnType<typeof getPortableBookingActionFailure>;
 
-export default function BookingOwnerActionDialog({ booking, action, language, onClose, onRefresh, onSuccess }: Props) {
+export default function BookingOwnerActionDialog({ booking, language, onClose, onRefresh, onSuccess }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const dismissRef = useRef<HTMLButtonElement>(null);
   const headingId = useId();
@@ -60,7 +59,7 @@ export default function BookingOwnerActionDialog({ booking, action, language, on
     let result: BookingOwnerActionResult;
     try {
       result = await cancelPortableBooking(
-        { bookingId: booking.id, action, bookingVersion, requestId: requestId.current },
+        { bookingId: booking.id, action: 'cancel', bookingVersion, requestId: requestId.current },
         AbortSignal.timeout(25_000),
       );
     } catch (error) {
@@ -73,15 +72,10 @@ export default function BookingOwnerActionDialog({ booking, action, language, on
     onSuccess(result);
   };
 
-  const isEarly = action === 'end-early';
   const submitting = state === 'submitting';
   const canSubmit = state === 'ready' || state === 'retry' || submitting;
-  const title = isEarly
-    ? uiText(language, 'End this booking early?', 'ต้องการคืนเวลาจองที่เหลือหรือไม่', '予約を早めに終了しますか？', '確定提前結束此預約嗎？', '确定提前结束此预订吗？')
-    : uiText(language, 'Cancel this booking?', 'ต้องการยกเลิกการจองนี้หรือไม่', 'この予約をキャンセルしますか？', '確定取消此預約嗎？', '确定取消此预订吗？');
-  const confirmText = isEarly
-    ? uiText(language, 'End early', 'คืนเวลาที่เหลือ', '早めに終了', '提前結束', '提前结束')
-    : uiText(language, 'Cancel booking', 'ยกเลิกการจอง', '予約をキャンセル', '取消預約', '取消预订');
+  const title = uiText(language, 'Cancel this booking?', 'ต้องการยกเลิกการจองนี้หรือไม่', 'この予約をキャンセルしますか？', '確定取消此預約嗎？', '确定取消此预订吗？');
+  const confirmText = uiText(language, 'Cancel booking', 'ยกเลิกการจอง', '予約をキャンセル', '取消預約', '取消预订');
   const message = state === 'stale'
     ? uiText(language, 'This booking has changed. Close this dialog and check the updated schedule before confirming again.', 'การจองนี้เปลี่ยนแปลงแล้ว กรุณาปิดหน้าต่างนี้และตรวจสอบตารางล่าสุดก่อนยืนยันอีกครั้ง', '予約内容が変更されました。この画面を閉じ、最新の予定を確認してからもう一度確定してください。', '此預約已有變更。請關閉此視窗並查看更新後的時程，再重新確認。', '此预订已有变更。请关闭此窗口并查看更新后的日程，再重新确认。')
     : state === 'forbidden'

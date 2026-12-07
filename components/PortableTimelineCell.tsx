@@ -1,13 +1,14 @@
 import React, { type PointerEvent, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
+import { getBookingDepartmentClass } from '../bookingVisualStyles';
 import { localeOf, TRANSLATIONS, uiText, type Language } from '../translations';
 import { HOUR_MS, MINUTE_MS, type FreeFragment, type Segment, type TimeSpan } from '../utils/portableTimeline';
 import { getPortableBookingEndedLabel } from '../utils/portableBookingPresentation';
 
 export function formatPortableClock(time: number, language: Language) {
   return new Intl.DateTimeFormat(localeOf(language), {
-    timeZone: 'Asia/Bangkok', hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
-    ...(time % 60_000 !== 0 && { second: '2-digit' }),
+    timeZone: 'Asia/Bangkok', hourCycle: language === 'en' ? 'h12' : 'h23',
+    hour: language === 'en' ? 'numeric' : '2-digit', minute: '2-digit',
   }).format(new Date(time));
 }
 
@@ -20,10 +21,10 @@ export function needsPortableFragmentLane(fragment: FreeFragment) {
   return fragment.end - fragment.start < 12 * MINUTE_MS;
 }
 
-const segmentStyles: Record<Segment['kind'], string> = {
-  booked: 'bg-timeline-booked-track',
-  ended: 'bg-sky-400',
-  elapsed: 'bg-timeline-elapsed-track',
+const segmentStyles: Record<Exclude<Segment['kind'], 'booked'>, string> = {
+  active: 'bg-red-500 motion-safe:animate-pulse',
+  ended: 'bg-gray-200',
+  elapsed: 'bg-gray-100',
   available: 'bg-availability-track',
   unavailable: 'bg-slate-600',
 };
@@ -47,6 +48,7 @@ export default function PortableTimelineCell({
 }: Props) {
   const labels: Record<Segment['kind'], string> = {
     booked: uiText(language, 'Booked', 'จองแล้ว', '予約済み', '已預約', '已预订'),
+    active: TRANSLATIONS[language].roomInUseStatus,
     ended: getPortableBookingEndedLabel(language),
     elapsed: uiText(language, 'Passed', 'หมดเวลา', '経過済み', '已過期', '已过期'),
     available: uiText(language, 'Available', 'ว่าง', '空き', '可預約', '可预订'),
@@ -59,17 +61,17 @@ export default function PortableTimelineCell({
     selected.map(item => ({ start: Math.max(segment.start, item.start), end: Math.min(segment.end, item.end) }))
       .filter(span => span.start < span.end),
   );
-  const isWholeFree = fragments.length === 1 && fragments[0].end - fragments[0].start === HOUR_MS;
   const emptyLabel = segments.every(segment => segment.kind === segments[0]?.kind) && segments[0] ? labels[segments[0].kind] : null;
 
   return (
     <td className="relative border-r border-timeline-line timeline-grid-slot" data-elapsed={emptyLabel === labels.elapsed}>
       <div className="timeline-slot-surface flex h-[6.5rem] min-w-0 flex-col gap-0.5 rounded-md border border-transparent p-0.5">
-        <div className="timeline-slot-track relative flex h-2 shrink-0 overflow-hidden rounded-sm bg-timeline-header lg:h-1.5">
+        <div className="timeline-slot-track relative flex h-2 shrink-0 overflow-hidden rounded-sm bg-timeline-header">
           {segments.map(segment => (
-            <span key={segment.start} data-segment={segment.kind} role="img" aria-label={`${labels[segment.kind]} · ${formatPortableInterval(segment, language)}`}
-              title={`${labels[segment.kind]} · ${formatPortableInterval(segment, language)}`}
-              className={`h-full shrink-0 ${segmentStyles[segment.kind]}`}
+            <span key={segment.start} data-segment={segment.kind} role="img" aria-label={labels[segment.kind]}
+              title={labels[segment.kind]} className={`h-full shrink-0 ${segment.kind === 'booked'
+                ? getBookingDepartmentClass(segment.department, { context: 'timelineCard' })
+                : segmentStyles[segment.kind]}`}
               style={{ width: percent(segment.end - segment.start) }} />
           ))}
           {selection.map(span => (
@@ -95,8 +97,7 @@ export default function PortableTimelineCell({
             data-aligned={occupied && fragments.every(fragment => !needsPortableFragmentLane(fragment))}>
             {fragments.map(fragment => {
               const pressed = selected.some(item => item.end === fragment.end && (item.bookNow || item.start === fragment.start));
-              const interval = formatPortableInterval(fragment, language);
-              const label = `${roomName} · ${pressed ? selectedLabel : fragment.bookNow ? bookNow : labels.available} · ${interval}`;
+              const label = `${roomName} · ${pressed ? selectedLabel : fragment.bookNow ? bookNow : labels.available}`;
               return (
                 <button key={fragment.end} type="button" data-timeline-slot={fragment.hour} data-timeline-fragment={fragment.end}
                   aria-pressed={pressed} aria-label={label} title={label} disabled={disabled}
@@ -113,9 +114,9 @@ export default function PortableTimelineCell({
                   {pressed ? (
                     <span className="flex min-w-0 items-center justify-center gap-1">
                       <Check aria-hidden="true" className="h-3 w-3 shrink-0" />
-                      <span className="truncate">{isWholeFree ? selectedLabel : `${selectedLabel} · ${interval}`}</span>
+                      <span className="truncate">{selectedLabel}</span>
                     </span>
-                  ) : isWholeFree ? labels.available : interval}
+                  ) : labels.available}
                 </button>
               );
             })}

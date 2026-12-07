@@ -7,6 +7,7 @@ interface ConfirmationModalProps {
   message: React.ReactNode;
   confirmText?: string;
   cancelText?: string;
+  showCancelButton?: boolean;
   isDanger?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -18,6 +19,7 @@ const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
   message,
   confirmText = 'Confirm',
   cancelText = 'Cancel',
+  showCancelButton = true,
   isDanger = false,
   onConfirm,
   onCancel,
@@ -63,6 +65,7 @@ const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
       <div className="relative bg-white rounded-2xl max-w-md w-full overflow-hidden border border-slate-200 shadow-2xl z-10 p-4 sm:p-6 max-h-[calc(100dvh-1.5rem)] overflow-y-auto flex flex-col animate-in fade-in zoom-in-95 duration-200 text-slate-800">
         <button 
           type="button"
+          aria-label={cancelText}
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -84,7 +87,7 @@ const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
         </div>
 
         <div className="mt-6 flex items-center justify-end space-x-3">
-          <button
+          {showCancelButton && <button
             type="button"
             onClick={(e) => {
               e.preventDefault();
@@ -94,7 +97,7 @@ const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
             className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-sm font-semibold hover:bg-slate-50 transition-all cursor-pointer"
           >
             {cancelText}
-          </button>
+          </button>}
           <button
             type="button"
             onClick={(e) => {
