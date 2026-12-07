@@ -73,7 +73,7 @@ export default function BookingCard({
   const renderStatusBadge = () => (
       <span title={statusTooltip ? `${statusLabel}\n${statusTooltip}` : statusLabel} className={`booking-card-status inline-flex max-w-full shrink-0 items-center gap-1 rounded-full border px-1.5 text-[9px] font-semibold leading-3 ${badgeClass}`}>
         <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
-        <span className="min-w-0"><span className="sr-only">{TRANSLATIONS[language].bookingStatus} </span>{statusLabel}</span>
+        <span className={showTime ? 'min-w-0 truncate' : 'min-w-0'}><span className="sr-only">{TRANSLATIONS[language].bookingStatus} </span>{statusLabel}</span>
       </span>
   );
   const titleClass = `block min-w-0 flex-1 truncate text-left font-bold ${isTimeline ? 'text-xs leading-3' : 'text-xs'}`;
@@ -126,6 +126,7 @@ export default function BookingCard({
               <p className="min-w-0 truncate" title={organizer}>{organizer}</p>
               {organizerAdornment && <span className="shrink-0">{organizerAdornment}</span>}
             </div>
+            {showTime && <div className="flex max-w-[65%] shrink-0 self-center">{renderStatusBadge()}</div>}
           </div>
           {showSummaryTime && (
             <span className="booking-card-summary-time hidden truncate text-[11px] font-medium tabular-nums">
@@ -147,7 +148,6 @@ export default function BookingCard({
             </div>
           </div>
         )}
-        {showTime && <div className="mt-auto flex justify-end">{renderStatusBadge()}</div>}
       </div>
       {isTimeline && popoverAnchor && (
         <BookingCardPopover
