@@ -44,7 +44,7 @@ import { useTimelineDragSelection } from '../utils/useTimelineDragSelection';
 import { fetchAvailabilitySample, readServerTime, usePortableAvailability, type AvailabilitySample } from '../utils/usePortableAvailability';
 import {
   bangkokBookingDate, bangkokHour, checkPortableSelection, dragFreeFragments, getFreeSpans, getHourFragments, getHourlyBookingCardSpans, getHourSegments,
-  getPortableStatusAvailability, HOUR_MS, mergeSelectedFragments, MINUTE_MS, toPortableBookingRanges, type FreeFragment, type TimeSpan,
+  getPortableStatusAvailability, HOUR_MS, mergeSelectedFragments, MINUTE_MS, toPortableBookingRanges, type FreeFragment, type OccupiedSpan, type TimeSpan,
 } from '../utils/portableTimeline';
 import { MascotAssignments, normalizeMascotEmail } from '../utils/mascots';
 import { AssignedMascot } from './LeaderboardPanel';
@@ -1855,7 +1855,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                       const portableSchedule = roomTimeline.get(room.id);
                       const gridStart = bangkokHour(dateStr, hours[0]);
                       const gridEnd = bangkokHour(dateStr, hours[hours.length - 1] + 1);
-                      const portableBookings = isPortable ? bookings.filter(booking => booking.roomId === room.id &&
+                      const portableBookings: (OccupiedSpan & { booking: Booking })[] = isPortable ? bookings.filter(booking => booking.roomId === room.id &&
                         booking.status !== BookingStatus.REJECTED && booking.status !== BookingStatus.NO_SHOW)
                         .map(booking => ({
                           booking,
